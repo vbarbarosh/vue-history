@@ -1,25 +1,15 @@
+import is_same_json from './is_same_json.js';
+
 // Merges the diff of a change into the diff of the step before it, in place.
 //
-// The two merge when they touch the very same fields, each going from one
-// value to another ([old, new]). A row or a field added, removed or moved is
-// never merged; a text swapped for another in a list of texts is. Returns
-// 'squash'; 'return_to_origin' when the change took the step back; false when
-// they do not merge, `diff_prev` then being half merged.
+// The two merge when they touch the very same fields. A row added, removed or
+// moved is never merged; a text swapped for another in a list of texts is.
+// Returns 'squash'; 'return_to_origin' when the change took the step back;
+// false when they do not merge, `diff_prev` then being half merged.
 //
 // Diffs: https://github.com/benjamine/jsondiffpatch/blob/master/docs/deltas.md
 function diff_squash(diff_prev, diff_next, ctx = {return_to_origin: true})
 {
-    if (Array.isArray(diff_prev) && Array.isArray(diff_next)) {
-        if ((diff_prev.length !== 2) || (diff_next.length !== 2)) {
-            return false;
-        }
-        diff_prev[1] = diff_next[1];
-        if (diff_prev[0] !== diff_prev[1]) {
-            ctx.return_to_origin = false;
-        }
-        return true;
-    }
-
     if (!is_diff_node(diff_prev) || !is_diff_node(diff_next)) {
         return false;
     }
@@ -37,12 +27,41 @@ function diff_squash(diff_prev, diff_next, ctx = {return_to_origin: true})
         }
         diff_prev[key] = diff_swap_texts(diff_prev[key]);
         diff_next[key] = diff_swap_texts(diff_next[key]);
-        if (!diff_squash(diff_prev[key], diff_next[key], ctx)) {
+        if (!Array.isArray(diff_prev[key]) || !Array.isArray(diff_next[key])) {
+            if (!diff_squash(diff_prev[key], diff_next[key], ctx)) {
+                return false;
+            }
+            continue;
+        }
+        if ((diff_prev._t === 'a') && ((diff_prev[key].length !== 2) || (diff_next[key].length !== 2))) {
             return false;
+        }
+        const delta = delta_squash(diff_prev[key], diff_next[key]);
+        if (delta) {
+            diff_prev[key] = delta;
+        }
+        else {
+            delete diff_prev[key];
+        }
+        if (delta && !((delta.length === 2) && is_same_json(delta[0], delta[1]))) {
+            ctx.return_to_origin = false;
         }
     }
 
     return ctx.return_to_origin ? 'return_to_origin' : 'squash';
+}
+
+// Two changes of one field as one: from what it had before the first, or from
+// nothing, to what it has after the second, or to nothing. Null for a field that
+// came and went
+function delta_squash(delta_prev, delta_next)
+{
+    const has_old = (delta_prev.length > 1);
+    if (delta_next.length === 3) { // [old, 0, 0], there is nothing now
+        return has_old ? [delta_prev[0], 0, 0] : null;
+    }
+    const value = delta_next[delta_next.length - 1];
+    return has_old ? [delta_prev[0], value] : [value];
 }
 
 // A text swapped for another in a list is one removed and one added at the same

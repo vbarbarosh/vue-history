@@ -443,6 +443,34 @@ describe('vue_history steps', function () {
         change(object.doc, 'text', `${'x'.repeat(200)}ab`);
         assert.strictEqual(history.undo_length, 1);
     });
+    it('merges the letters typed into a field that had no value', function () {
+        object = reactive({doc: {}});
+        history = vue_history(object, 'doc');
+        for (const text of ['h', 'he', 'hey']) {
+            object.doc = {note: text};
+            history.capture_force();
+        }
+        assert.strictEqual(history.undo_length, 1);
+    });
+    it('takes back a word typed into a field that had no value, and the field', function () {
+        object = reactive({doc: {}});
+        history = vue_history(object, 'doc');
+        for (const text of ['h', 'he', 'hey']) {
+            object.doc = {note: text};
+            history.capture_force();
+        }
+        history.undo();
+        assert.deepStrictEqual(json_clone(object.doc), {});
+    });
+    it('leaves no step of a part taken off and put back in one press', function () {
+        object = reactive({doc: {border: {width: 1}}});
+        history = vue_history(object, 'doc');
+        press(function () {
+            change(object.doc, 'border', null);
+            change(object.doc, 'border', {width: 1});
+        });
+        assert.strictEqual(history.undo_length, 0);
+    });
     it('merges the letters typed into a value that is a text', function () {
         object = reactive({title: ''});
         history = vue_history(object, 'title');

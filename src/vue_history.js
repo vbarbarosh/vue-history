@@ -1,4 +1,5 @@
 import diff_items_whole_change from './helpers/diff_items_whole_change.js';
+import diff_objects from './helpers/diff_objects.js';
 import diff_squash from './helpers/diff_squash.js';
 import gesture_listen from './helpers/gesture_listen.js';
 import is_diff_fitting from './helpers/is_diff_fitting.js';
@@ -37,11 +38,12 @@ function vue_history(object, prop, options = {})
 function make_history(object, prop, options)
 {
     const inst = jsondiffpatch_create({objectHash: key_from_row});
+    inst.processor.pipes.diff.replace('objects', diff_objects);
     const gesture = gesture_listen();
     const listeners_by_event = {before_capture: new Set()};
 
     // The value as last taken, which the next change is measured from
-    const prev = shallowRef(inst.clone(object[prop]));
+    const prev = shallowRef(inst.clone(value_raw()));
     const saved = computed(() => json_parse(out.saved_json));
     const out = reactive({
         // The steps, each a diff in JSON, the next one to undo or to redo last
@@ -50,7 +52,7 @@ function make_history(object, prop, options)
         disable_counter: 0,
         // The value as its last save holds it, in JSON: a save keeps the
         // text here, and so does `clear`, after a load
-        saved_json: JSON.stringify(object[prop]),
+        saved_json: JSON.stringify(value_raw()),
         // Asked of `prev`, which is new with each change taken: a drag, which
         // holds the history off, does not compare the whole value at each move.
         // Two texts may differ in nothing but the order of the keys
@@ -161,8 +163,8 @@ function make_history(object, prop, options)
     function clear() {
         out.diffs_undo = [];
         out.diffs_redo = [];
-        out.saved_json = JSON.stringify(object[prop]);
-        prev.value = inst.clone(object[prop]);
+        out.saved_json = JSON.stringify(value_raw());
+        prev.value = inst.clone(value_raw());
         squash_gesture_index = null;
         answers_await();
     }
@@ -270,7 +272,7 @@ function make_history(object, prop, options)
         if (steps > out.undo_length) {
             return null;
         }
-        let value = inst.clone((steps > 0) ? prev.value : object[prop]);
+        let value = inst.clone((steps > 0) ? prev.value : value_raw());
         for (let i = 1; i <= steps; ++i) {
             value = unpatch(value, JSON.parse(out.diffs_undo[out.undo_length - i]));
         }
@@ -303,7 +305,7 @@ function make_history(object, prop, options)
     // the value as they left it, one that builds a list anew each time would
     // have no end
     function capture_told() {
-        const is_answered = is_same_json(answered, toRaw(object[prop]));
+        const is_answered = is_same_json(answered, value_raw());
         if (!is_answered || (out.is_enabled && diff_untold())) {
             capture();
         }
@@ -360,15 +362,15 @@ function make_history(object, prop, options)
         }
         is_capturing = true;
         try {
-            answered = inst.clone(toRaw(object[prop]));
+            answered = inst.clone(value_raw());
             for (let i = 0; i < ANSWERS_MAX; ++i) {
                 for (const listener of listeners) {
                     listener();
                 }
-                if (is_same_json(answered, toRaw(object[prop]))) {
+                if (is_same_json(answered, value_raw())) {
                     return;
                 }
-                answered = inst.clone(toRaw(object[prop]));
+                answered = inst.clone(value_raw());
             }
         }
         finally {
@@ -382,7 +384,7 @@ function make_history(object, prop, options)
         if (diff) {
             out.diffs_redo = [];
             step_add(diff);
-            prev.value = inst.clone(object[prop]);
+            prev.value = inst.clone(value_raw());
             answers_await();
         }
     }
@@ -397,7 +399,7 @@ function make_history(object, prop, options)
     // is no change
     function diff_untold() {
         const is_replaced = (replaced !== null) && (replaced.value === object[prop]);
-        return is_replaced ? undefined : inst.diff(prev.value, object[prop]);
+        return is_replaced ? undefined : inst.diff(prev.value, value_raw());
     }
 
     function step_add(diff) {
@@ -437,12 +439,12 @@ function make_history(object, prop, options)
         const has_step = (out.undo_length > 0);
         const before = value_at(1);
         redo_rebase();
-        prev.value = inst.clone(object[prop]);
+        prev.value = inst.clone(value_raw());
         answers_await();
         if (!has_step) {
             return;
         }
-        const diff = inst.diff(before, object[prop]);
+        const diff = inst.diff(before, value_raw());
         if (diff) {
             step_replace(diff);
         }
@@ -477,7 +479,7 @@ function make_history(object, prop, options)
     // still the old one: with v-model the new one comes back a tick later, and
     // the old one would be taken for a change
     function capture_answers() {
-        if (!inst.diff(prev.value, object[prop])) {
+        if (!inst.diff(prev.value, value_raw())) {
             capture();
             return;
         }
@@ -485,6 +487,12 @@ function make_history(object, prop, options)
         nextTick(function () {
             replaced = null;
         });
+    }
+
+    // The value without the proxies Vue 3 puts around it: faster to read, and a
+    // field named as a method of theirs, `hasOwnProperty`, is the app's
+    function value_raw() {
+        return toRaw(object[prop]);
     }
 
     // The steps to redo, made again over a value that `amend_for` changed: a
@@ -495,7 +503,7 @@ function make_history(object, prop, options)
 
         // What the next step was made over, and what it is to be made over now
         let before_was = prev.value;
-        let before = inst.clone(object[prop]);
+        let before = inst.clone(value_raw());
         for (let i = out.redo_length - 1; i >= 0; --i) {
             const diff = JSON.parse(out.diffs_redo[i]);
             if (!is_diff_fitting(diff, before_was, before, key_from_row)) {

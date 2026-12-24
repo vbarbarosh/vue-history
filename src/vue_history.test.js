@@ -62,6 +62,20 @@ describe('vue_history', function () {
         await nextTick();
         assert.strictEqual(history.undo_length, 1);
     });
+    it('takes the changes of a field named as a method of every object', async function () {
+        for (const words of [{constructor: 1}, {}, {hasOwnProperty: 1}, {}, {toString: 1}]) {
+            object.doc = {words};
+            await nextTick();
+            now += 2000;
+        }
+        assert.strictEqual(history.undo_length, 5);
+    });
+    it('knows such a field in the value as saved', async function () {
+        object.doc = {hasOwnProperty: 1};
+        await nextTick();
+        history.saved_json = JSON.stringify({hasOwnProperty: 1});
+        assert.strictEqual(history.has_changes_for_save, false);
+    });
     it('makes no step of what an undo changes', async function () {
         object.doc.title = 'two';
         await nextTick();

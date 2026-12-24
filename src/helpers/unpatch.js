@@ -1,3 +1,4 @@
+import field_of from './field_of.js';
 import is_same_json from './is_same_json.js';
 
 // The value before a change: `unpatch(b, diff(a, b))` is a. `b` is changed in
@@ -37,7 +38,7 @@ function unpatch_value(b, diff)
 function unpatch_object(b, diff)
 {
     for (const key of Object.keys(diff)) {
-        const value = unpatch(b[key], diff[key]);
+        const value = unpatch(field_of(b, key), diff[key]);
         if (is_added(diff[key])) {
             delete b[key];
         }

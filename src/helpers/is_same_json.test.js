@@ -17,4 +17,7 @@ describe('is_same_json', function () {
     it('is false for null and an object', function () {
         assert.strictEqual(is_same_json(null, {}), false);
     });
+    it('does not take what every object inherits for a field', function () {
+        assert.strictEqual(is_same_json({constructor: Object}, {left: 1}), false);
+    });
 });

@@ -1,3 +1,5 @@
+import field_of from './field_of.js';
+
 // Two JSON values are the same whatever the order of their keys
 function is_same_json(a, b)
 {
@@ -14,7 +16,7 @@ function is_same_json(a, b)
     if (keys.length !== Object.keys(b).length) {
         return false;
     }
-    return keys.every(v => (v in b) && is_same_json(a[v], b[v]));
+    return keys.every(v => is_same_json(a[v], field_of(b, v)));
 }
 
 export default is_same_json;

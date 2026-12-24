@@ -21,6 +21,9 @@ describe('unpatch', function () {
     it('brings back a field that was removed', function () {
         assert.deepStrictEqual(unpatch({a: 1}, {b: [2, 0, 0]}), {a: 1, b: 2});
     });
+    it('brings back a field named as a method of every object', function () {
+        assert.deepStrictEqual(unpatch({a: 1}, {constructor: [2, 0, 0]}), {a: 1, constructor: 2});
+    });
     it('refuses a value the change did not leave', function () {
         assert.throws(() => unpatch({a: 3}, {a: [1, 2]}), /not as the last step left it/);
     });

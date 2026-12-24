@@ -248,6 +248,14 @@ describe('vue_history redo', function () {
         history.redo();
         assert.deepStrictEqual(json_clone(object.slots), [{uid: 'a', left: 5}, 'none', 'none']);
     });
+    it('brings back a change of a field named as the mark of a list', function () {
+        object = reactive({rows: [{uid: 'a', _t: 'box'}]});
+        history = vue_history(object, 'rows');
+        change(object.rows[0], '_t', 'ball');
+        history.undo();
+        history.redo();
+        assert.deepStrictEqual(json_clone(object.rows), [{uid: 'a', _t: 'ball'}]);
+    });
     it('brings a field back so that Vue sees its next change', async function () {
         object.doc = {title: 'one', rows: [{uid: 'a', size: 5}]};
         await nextTick();

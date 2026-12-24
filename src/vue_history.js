@@ -2,6 +2,7 @@ import diff_items_whole_change from './helpers/diff_items_whole_change.js';
 import diff_squash from './helpers/diff_squash.js';
 import gesture_listen from './helpers/gesture_listen.js';
 import is_same_json from './helpers/is_same_json.js';
+import patch from './helpers/patch.js';
 import unpatch from './helpers/unpatch.js';
 
 import {computed, effectScope, nextTick, reactive, shallowRef, watch} from 'vue';
@@ -107,7 +108,7 @@ function make_history(object, prop, options)
 
     function redo() {
         if (out.is_redo_enabled) {
-            step_move(out.diffs_redo, out.diffs_undo, (value, diff) => inst.patch(value, diff));
+            step_move(out.diffs_redo, out.diffs_undo, patch);
         }
     }
 
@@ -351,7 +352,7 @@ function make_history(object, prop, options)
         let before = inst.clone(object[prop]);
         for (let i = out.redo_length - 1; i >= 0; --i) {
             const diff = JSON.parse(out.diffs_redo[i]);
-            const after = inst.patch(inst.clone(before), diff);
+            const after = patch(inst.clone(before), diff);
             const diff_next = inst.diff(before, after);
 
             // No diff at all: `amend_for` did what the step would do

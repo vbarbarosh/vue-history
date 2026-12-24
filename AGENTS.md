@@ -22,9 +22,10 @@ What every part of it does: [docs/api.md](docs/api.md).
 
 - `src/vue_history.js`: the history. The steps are diffs of
   [jsondiffpatch](https://github.com/benjamine/jsondiffpatch), kept as JSON.
-- `src/helpers/`: one function a file, its test beside it. `unpatch.js` is our
-  own: the one of jsondiffpatch puts a change on the wrong row when rows moved
-  in the same diff.
+- `src/helpers/`: one function a file, its test beside it. `patch.js` and
+  `unpatch.js` are our own: of the two of jsondiffpatch, the first loses an
+  object whose field `_t` changed, the second puts a change on the wrong row
+  when rows moved in the same diff.
 - `src/build/vue_global.cjs`: Vue as a page has it, for the script tag's build.
 - `index.html` and `demos/`: the page to try it on. It runs `src/` as it is,
   with no build, and shows the very files it runs.

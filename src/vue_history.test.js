@@ -720,6 +720,16 @@ describe('vue_history squash', function () {
         drag_slowly(120);
         assert.strictEqual(history.undo_length, 1);
     });
+    it('counts so when nothing is pressed', function () {
+        options.squash_timeout_ms = 5000;
+        change(object.rows[0], 'left', 60);
+        now += 4000;
+        history.disable();
+        now += 9000;
+        object.rows[0].left = 120;
+        history.enable();
+        assert.strictEqual(history.undo_length, 1);
+    });
     it('counts so when a listener makes a batch of its own', function () {
         options.squash_timeout_ms = 5000;
         history.$on('before_capture', () => history.as_one_step(() => {}));

@@ -553,13 +553,14 @@ function make_history(object, prop, options)
             return false;
         }
         const timeout_ms = options.squash_timeout_ms ?? (options.squash ? Infinity : SQUASH_TIMEOUT_MS);
-        if (squash_gesture_index === gesture.index) {
-            return gesture.is_pointer_down || (time - squash_time < timeout_ms);
-        }
 
-        // A drag that holds the history off is taken as it ends: the pause
-        // before it ran until it began
-        return Boolean(options.squash) && ((hold_time ?? time) - squash_time < timeout_ms);
+        // A batch or a drag is taken as it ends: the pause before it ran until it
+        // began
+        const is_pause_short = ((hold_time ?? time) - squash_time < timeout_ms);
+        if (squash_gesture_index === gesture.index) {
+            return gesture.is_pointer_down || is_pause_short;
+        }
+        return Boolean(options.squash) && is_pause_short;
     }
 }
 

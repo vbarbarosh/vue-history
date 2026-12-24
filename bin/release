@@ -1,0 +1,60 @@
+#!/bin/bash
+
+# http://www.gnu.org/software/bash/manual/bash.html#The-Set-Builtin
+# http://redsymbol.net/articles/unofficial-bash-strict-mode
+set -o nounset -o errexit -o pipefail
+
+script=`realpath $0`
+scriptdir=`dirname $script`
+scriptname=`basename $script`
+
+RED="\e[31m" GREEN="\e[32m" RESET="\e[0m"
+
+EXIT_MESSAGE="${RED}bin/release failed${RESET}"
+
+# http://redsymbol.net/articles/bash-exit-traps/
+trap 'echo -e "$EXIT_MESSAGE"' EXIT
+cd $scriptdir/..
+
+case "${1-}" in
+major|minor|patch)
+    ;;
+*)
+    echo usage: release 'major|minor|patch' >&2
+    exit 1
+    ;;
+esac
+
+if test -n "`git status --porcelain`"; then
+    echo error: there are uncommitted changes >&2
+    exit 1
+fi
+
+if test "`git branch --show-current`" != main; then
+    echo error: releases are made from main only >&2
+    exit 1
+fi
+
+bin/test
+
+# Increase the version without committing it or making a tag
+npm version $1 --no-git-tag-version
+version=v`node -p 'require("./package.json").version'`
+
+# The version the page shows
+sed -i 's:\(class="page-header-version">\)v[0-9.]*<:\1'$version'<:' index.html
+
+bin/build
+rm -rf dist
+cp -r build dist
+
+git add package.json package-lock.json index.html dist
+git commit -m "release: $version"
+git tag $version
+
+# The pushed tag starts the npm-publish workflow, which runs the checks,
+# publishes the package on npm and puts the page on GitHub Pages
+git push
+git push --tags
+
+EXIT_MESSAGE="${GREEN}bin/release succeeded${RESET}"

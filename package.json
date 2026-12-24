@@ -1,0 +1,73 @@
+{
+    "name": "@vbarbarosh/vue-history",
+    "version": "0.0.0",
+    "description": "Undo and redo for any data that Vue watches, on Vue 2.7 and Vue 3.",
+    "author": "vbarbarosh",
+    "license": "MIT",
+    "type": "module",
+    "main": "dist/vue-history.cjs",
+    "module": "src/vue_history.js",
+    "unpkg": "dist/vue-history.js",
+    "jsdelivr": "dist/vue-history.js",
+    "exports": {
+        ".": {
+            "import": "./src/vue_history.js",
+            "require": "./dist/vue-history.cjs"
+        },
+        "./dist/*": "./dist/*",
+        "./src/*": "./src/*",
+        "./package.json": "./package.json"
+    },
+    "sideEffects": false,
+    "files": [
+        "dist",
+        "src",
+        "!src/build",
+        "!src/**/*.test.js"
+    ],
+    "keywords": [
+        "history",
+        "redo",
+        "undo",
+        "vue"
+    ],
+    "repository": {
+        "type": "git",
+        "url": "git+https://github.com/vbarbarosh/vue-history.git"
+    },
+    "bugs": {
+        "url": "https://github.com/vbarbarosh/vue-history/issues"
+    },
+    "homepage": "https://vbarbarosh.github.io/vue-history/",
+    "publishConfig": {
+        "access": "public"
+    },
+    "scripts": {
+        "build": "npm run build:cjs && npm run build:js && npm run build:min",
+        "build:cjs": "esbuild src/vue_history.js --bundle --format=cjs --external:vue --outfile=build/vue-history.cjs",
+        "build:js": "npm run bundle -- --outfile=build/vue-history.js",
+        "build:min": "npm run bundle -- --minify --outfile=build/vue-history.min.js",
+        "bundle": "esbuild src/vue_history.js --bundle --format=iife --global-name=vue_history --alias:vue=./src/build/vue_global.cjs --footer:js=\"vue_history = vue_history.default;\"",
+        "lint": "npx --yes github:vbarbarosh/rules#fc5901b2bd8e6667fab04a8fa2e3b7fd7bd2ad6b demos index.html src tests",
+        "start": "esbuild --servedir=. --serve=127.0.0.1:8000",
+        "test": "npm run test:vue2 && npm run test:vue3",
+        "test:page": "npm run test:page:vue2 && npm run test:page:vue3",
+        "test:page:vue2": "VUE=2 mocha tests/page.test.js",
+        "test:page:vue3": "VUE=3 mocha tests/page.test.js",
+        "test:vue2": "mocha --import=./tests/vue2.js 'src/**/*.test.js' tests/build.test.cjs",
+        "test:vue3": "mocha 'src/**/*.test.js' tests/build.test.cjs"
+    },
+    "dependencies": {
+        "jsondiffpatch": "^0.7.6"
+    },
+    "peerDependencies": {
+        "vue": "^2.7.0 || ^3.0.0"
+    },
+    "devDependencies": {
+        "esbuild": "^0.25.0",
+        "mocha": "^11.8.0",
+        "playwright": "^1.66.1",
+        "vue": "^3.5.40",
+        "vue2": "npm:vue@^2.7.16"
+    }
+}

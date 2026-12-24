@@ -1,0 +1,394 @@
+import diff_items_whole_change from './helpers/diff_items_whole_change.js';
+import diff_squash from './helpers/diff_squash.js';
+import gesture_listen from './helpers/gesture_listen.js';
+import is_same_json from './helpers/is_same_json.js';
+import unpatch from './helpers/unpatch.js';
+
+import {computed, effectScope, nextTick, reactive, shallowRef, watch} from 'vue';
+import {create as jsondiffpatch_create} from 'jsondiffpatch';
+
+// With no press held, changes keep one gesture while they come less than
+// this apart: a field typed, a row nudged by keys
+const SQUASH_MS = 1000;
+
+// Undo and redo of `object[prop]`, the value: plain JSON data that Vue
+// watches. Every change of it becomes a step by itself.
+//
+// A change merges into the step before it only within one gesture of the
+// user's (gesture_listen), and only when both touch the same fields: two
+// drags, two clicks on a checkbox, a field typed and then a drag are steps
+// of their own.
+function vue_history(object, prop, options = {})
+{
+    // A scope of its own: the value may outlive the component that asked for
+    // its history, and so does the history
+    const scope = effectScope(true);
+    return scope.run(() => make_history(object, prop, options));
+}
+
+function make_history(object, prop, options)
+{
+    const inst = jsondiffpatch_create({objectHash: key_from_row});
+    const gesture = gesture_listen();
+    const listeners_by_event = {before_capture: new Set()};
+
+    // The value as last taken, which the next change is measured from
+    const prev = shallowRef(inst.clone(object[prop]));
+    const saved = computed(() => json_parse(out.saved_json));
+    const out = reactive({
+        // The steps, each a diff in JSON, the next one to undo or to redo last
+        diffs_undo: [],
+        diffs_redo: [],
+        disable_counter: 0,
+        // The value as its last save holds it, in JSON: a save keeps the
+        // text here, and so does `clear`, after a load
+        saved_json: JSON.stringify(object[prop]),
+        // Asked of `prev`, which is new with each change taken: a drag, which
+        // holds the history off, does not compare the whole value at each move.
+        // Two texts may differ in nothing but the order of the keys
+        has_changes_for_save: computed(() => (JSON.stringify(prev.value) !== out.saved_json) && Boolean(inst.diff(saved.value, prev.value))),
+        is_enabled: computed(() => out.disable_counter === 0),
+        is_disabled: computed(() => !out.is_enabled),
+        is_undo_enabled: computed(() => out.is_enabled && (out.undo_length > 0)),
+        is_undo_disabled: computed(() => !out.is_undo_enabled),
+        is_redo_enabled: computed(() => out.is_enabled && (out.redo_length > 0)),
+        is_redo_disabled: computed(() => !out.is_redo_enabled),
+        undo_length: computed(() => out.diffs_undo.length),
+        redo_length: computed(() => out.diffs_redo.length),
+        $destroy,
+        $off,
+        $on,
+        amend_for,
+        as_one_step,
+        as_one_step_async,
+        as_step_alone_async,
+        capture,
+        capture_force,
+        clear,
+        disable,
+        enable,
+        mark,
+        redo,
+        silent,
+        undo,
+        undo_as_one,
+        value_at,
+    });
+
+    // The gesture the last step was made in, null once the step is closed to
+    // merging, and when the step last changed
+    let squash_gesture_index = null;
+    let squash_time = 0;
+    let is_capturing = false;
+
+    const watch_stop = watch(() => object[prop], (options.flush === 'post') ? capture_later : capture, {deep: true});
+    return out;
+
+    // `before_capture`: a change is about to be taken. What the listener
+    // changes in the value is part of that change
+    function $on(event, listener) {
+        listeners_by_event[event].add(listener);
+    }
+
+    function $off(event, listener) {
+        listeners_by_event[event].delete(listener);
+    }
+
+    // Watches the value no more
+    function $destroy() {
+        watch_stop();
+    }
+
+    function undo() {
+        if (out.is_undo_enabled) {
+            step_move(out.diffs_undo, out.diffs_redo, unpatch);
+        }
+    }
+
+    function redo() {
+        if (out.is_redo_enabled) {
+            step_move(out.diffs_redo, out.diffs_undo, (value, diff) => inst.patch(value, diff));
+        }
+    }
+
+    // Takes back the last `steps` changes as one: a single redo brings them
+    // all back, as a single undo then takes them back
+    function undo_as_one(steps) {
+        if (out.is_disabled || (steps < 1) || (steps > out.undo_length)) {
+            return;
+        }
+        const next = value_at(steps);
+        const diff_json = JSON.stringify(inst.diff(next, object[prop]));
+        value_set(next);
+        out.diffs_undo.splice(-steps, steps);
+
+        // No diff at all: the steps cancelled out
+        if (diff_json) {
+            out.diffs_redo.push(diff_json);
+        }
+        capture_answers();
+    }
+
+    // Empties the history: the value as it is now is where it starts, and is
+    // the saved one
+    function clear() {
+        out.diffs_undo = [];
+        out.diffs_redo = [];
+        out.saved_json = JSON.stringify(object[prop]);
+        prev.value = inst.clone(object[prop]);
+        squash_gesture_index = null;
+    }
+
+    // Holds the history off until `enable`, which takes what changed meanwhile
+    // as one change. The calls nest; an `enable` too many does no harm
+    function disable() {
+        out.disable_counter++;
+    }
+
+    function enable() {
+        out.disable_counter = Math.max(0, out.disable_counter - 1);
+        capture();
+    }
+
+    // The changes `fn` makes are taken all at once, as one change
+    function as_one_step(fn) {
+        disable();
+        try {
+            return fn();
+        }
+        finally {
+            enable();
+        }
+    }
+
+    async function as_one_step_async(fn) {
+        disable();
+        try {
+            return await fn();
+        }
+        finally {
+            enable();
+        }
+    }
+
+    // As as_one_step_async, and the step stands alone: it joins no step of the
+    // user's gesture before it, and no change after it joins it. For changes
+    // that are not the user's, which one undo has to take back alone
+    async function as_step_alone_async(fn) {
+        // What the user changed in this very tick is a step of its own
+        capture();
+        squash_gesture_index = null;
+        try {
+            return await as_one_step_async(fn);
+        }
+        finally {
+            squash_gesture_index = null;
+        }
+    }
+
+    // The changes `fn` makes join the last step, not a step of their own: a
+    // fact found about the value, as the length of a file just added, belongs
+    // to the change that brought it. With no step to join, the history starts
+    // from them; inside a batch, the batch's step takes them as any other
+    function amend_for(fn) {
+        if (out.is_disabled) {
+            fn();
+            return;
+        }
+        capture_force();
+        const has_step = (out.undo_length > 0);
+        const before = value_at(1);
+        fn();
+        if (!inst.diff(prev.value, object[prop])) {
+            return;
+        }
+        prev.value = inst.clone(object[prop]);
+        redo_rebase();
+        if (!has_step) {
+            return;
+        }
+        const diff = inst.diff(before, object[prop]);
+        if (diff) {
+            step_replace(diff);
+        }
+        else {
+            step_drop();
+        }
+    }
+
+    // The changes `fn(rows)` makes are no step and no part of one: a fact that
+    // arrives from outside, as the address of a file uploaded in the
+    // background. The history reads as if the row had always been so: undo and
+    // redo never take the change back. For a value that is a list, and only for
+    // fields no step changes: a row added or removed here would shift the
+    // places the steps hold
+    function silent(fn) {
+        const prev_next = inst.clone(prev.value);
+        fn(object[prop]);
+        fn(prev_next);
+        prev.value = prev_next;
+        out.diffs_undo = out.diffs_undo.map(v => diff_items_whole_change(v, fn));
+        out.diffs_redo = out.diffs_redo.map(v => diff_items_whole_change(v, fn));
+    }
+
+    // Where the history ends: how many steps it has and its last one. A merge
+    // rewrites the last step, so the count alone would miss it
+    function mark() {
+        const {diffs_undo, undo_length} = out;
+        return {undo_length, last_diff: diffs_undo[undo_length - 1] ?? null};
+    }
+
+    // A copy of the value as it was `steps` undos ago, 0 for now; null when
+    // there are fewer steps. Nothing is undone
+    function value_at(steps) {
+        if (steps > out.undo_length) {
+            return null;
+        }
+        let value = inst.clone(object[prop]);
+        for (let i = 1; i <= steps; ++i) {
+            value = unpatch(value, JSON.parse(out.diffs_undo[out.undo_length - i]));
+        }
+        return value;
+    }
+
+    // Vue calls it as the value changes
+    function capture() {
+        // From a listener that ends a batch of its own
+        if (is_capturing) {
+            return;
+        }
+        is_capturing = true;
+        try {
+            for (const listener of listeners_by_event.before_capture) {
+                listener();
+            }
+        }
+        finally {
+            is_capturing = false;
+        }
+        if (out.is_enabled) {
+            capture_force();
+        }
+    }
+
+    // Once the app's own watchers are done, however late Vue woke them
+    function capture_later() {
+        nextTick(capture);
+    }
+
+    // Takes what changed since the last step, now, held off or not
+    function capture_force() {
+        const diff = inst.diff(prev.value, object[prop]);
+        if (diff) {
+            out.diffs_redo = [];
+            step_add(diff);
+            prev.value = inst.clone(object[prop]);
+        }
+    }
+
+    function step_add(diff) {
+        const time = Date.now();
+        const diff_json = JSON.stringify(diff);
+        if (is_squash_open(time)) {
+            const last = {value: JSON.parse(out.diffs_undo[out.undo_length - 1])};
+            options.before_squash?.(last.value, diff);
+            switch (diff_squash(last, {value: diff})) {
+            case 'return_to_origin':
+                // The gesture came back to where it began: its next change is
+                // a step of its own, not a part of the step before the gesture
+                step_drop();
+                return;
+            case 'squash':
+                step_replace(last.value);
+                squash_time = time;
+                return;
+            }
+        }
+        out.diffs_undo.push(diff_json);
+        squash_gesture_index = gesture.index;
+        squash_time = time;
+    }
+
+    function step_replace(diff) {
+        out.diffs_undo.splice(-1, 1, JSON.stringify(diff));
+    }
+
+    function step_drop() {
+        out.diffs_undo.pop();
+        squash_gesture_index = null;
+    }
+
+    // The value first, the stacks after: a step that cannot be applied throws
+    // and leaves everything as it was. It is applied to a copy, which Vue 2
+    // makes reactive whole: a field put back on the live value would not be
+    function step_move(src, dest, apply) {
+        const diff_json = src[src.length - 1];
+        value_set(apply(inst.clone(object[prop]), JSON.parse(diff_json)));
+        src.pop();
+        dest.push(diff_json);
+        capture_answers();
+    }
+
+    function value_set(next) {
+        prev.value = inst.clone(next);
+        object[prop] = next;
+        squash_gesture_index = null;
+    }
+
+    // The listeners hear of an undo or a redo at once. Not when the value is
+    // still the old one: with v-model the new one comes back a tick later, and
+    // the old one would be taken for a change
+    function capture_answers() {
+        if (!inst.diff(prev.value, object[prop])) {
+            capture();
+        }
+    }
+
+    // The steps to redo, made again over a value that `amend_for` changed: a
+    // step that takes a row away holds the row whole, as it was
+    function redo_rebase() {
+        const diffs = [];
+        let before = inst.clone(object[prop]);
+        for (let i = out.redo_length - 1; i >= 0; --i) {
+            const diff = JSON.parse(out.diffs_redo[i]);
+            const after = inst.patch(inst.clone(before), diff);
+            const diff_next = inst.diff(before, after);
+
+            // No diff at all: `amend_for` did what the step would do
+            if (diff_next) {
+                diffs.unshift(is_same_json(diff, diff_next) ? out.diffs_redo[i] : JSON.stringify(diff_next));
+            }
+            before = after;
+        }
+        out.diffs_redo = diffs;
+    }
+
+    function is_squash_open(time) {
+        if ((squash_gesture_index !== gesture.index) || (out.undo_length === 0)) {
+            return false;
+        }
+        return gesture.is_pointer_down || (time - squash_time < SQUASH_MS);
+    }
+}
+
+// What tells a row of a list from the others: its `uid`, else its `id`, else
+// its place. Never undefined: with no key, a list that holds a value twice
+// reads as changed when it is not, and an undo makes a step
+function key_from_row(row, index)
+{
+    const key = row && (row.uid ?? row.id);
+    return ['number', 'string'].includes(typeof key) ? key : `$$index:${index}`;
+}
+
+// Undefined for a text that is no JSON, which then is not the value
+function json_parse(text)
+{
+    try {
+        return JSON.parse(text);
+    }
+    catch {
+        return undefined;
+    }
+}
+
+export default vue_history;

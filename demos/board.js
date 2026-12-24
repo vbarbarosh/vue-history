@@ -1,0 +1,58 @@
+import vue_history from '@vbarbarosh/vue-history';
+
+// A drag is one step, however long and slow: the history is held off while it
+// lasts, and takes what changed when the box is let go
+const demo_board = {
+    template: `
+        <div class="demo">
+            <div class="demo-board">
+                <div v-for="box in boxes"
+                     v-on:pointerdown="pointerdown_box"
+                     v-on:pointermove="pointermove_box(box, $event)"
+                     v-on:lostpointercapture="lostpointercapture_box"
+                     v-bind:key="box.uid"
+                     v-bind:style="{transform: render_transform(box)}"
+                     class="demo-box">
+                    {{ box.uid }}
+                </div>
+            </div>
+            <p class="demo-row">
+                <button v-on:click="history.undo" v-bind:disabled="history.is_undo_disabled" type="button">Undo ({{ history.undo_length }})</button>
+                <button v-on:click="history.redo" v-bind:disabled="history.is_redo_disabled" type="button">Redo ({{ history.redo_length }})</button>
+            </p>
+        </div>
+    `,
+    data: function () {
+        return {
+            boxes: [
+                {uid: 'A', left: 20, top: 20},
+                {uid: 'B', left: 120, top: 70},
+                {uid: 'C', left: 220, top: 20},
+            ],
+            history: null,
+        };
+    },
+    methods: {
+        render_transform: function (box) {
+            return `translate(${box.left}px, ${box.top}px)`;
+        },
+        pointerdown_box: function (event) {
+            event.currentTarget.setPointerCapture(event.pointerId);
+            this.history.disable();
+        },
+        pointermove_box: function (box, event) {
+            if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+                box.left += event.movementX;
+                box.top += event.movementY;
+            }
+        },
+        lostpointercapture_box: function () {
+            this.history.enable();
+        },
+    },
+    created: function () {
+        this.history = vue_history(this, 'boxes');
+    },
+};
+
+export default demo_board;

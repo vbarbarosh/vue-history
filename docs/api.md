@@ -1,0 +1,106 @@
+# vue_history(object, prop, options)
+
+Watches `object[prop]`, the value, and gives a history of it. `object` is a
+component's `this`, or any object the value is read from and written to; `prop`
+may be a computed property with `get` and `set`.
+
+The value is plain JSON data. The rows of a list are told apart by their `uid`,
+else by their `id`, else by their place.
+
+```js
+const history = vue_history(this, 'rows');
+```
+
+## What one step is
+
+A change made at once, in one tick, is one step. A change joins the step before
+it when both hold:
+
+* they belong to one gesture of the user's: a press of the pointer, however long,
+  or, with no press, changes less than a second apart. The focus leaving a field
+  ends the gesture;
+* they touch the same fields.
+
+So a word typed is one step; two clicks on a checkbox, or a word in one field and
+a word in the next, are two. Fields changed and changed back in one gesture leave
+no step. Rows added, removed or moved never join. Any change empties the redo
+stack.
+
+A drag changes now one field, now another, so hold the history off while it
+lasts: `disable()` at its start, `enable()` at its end. It is one step then,
+however long.
+
+`undo` and `redo` know of a change once Vue has told of it, which is a tick after
+it was made. In the very tick of a change call `capture()` first.
+
+## Options
+
+| Option | |
+|---|---|
+| `flush` | `pre`, the default: a change is taken as soon as Vue tells of it. `post`: a tick later, once the app's own watchers are done, and what they changed in answer is a part of the same step |
+| `before_squash(diff_prev, diff_next)` | Called before a change is tried on the last step, with the [diffs](https://github.com/benjamine/jsondiffpatch/blob/master/docs/deltas.md) of both. They merge when they hold the same fields, so an app can make them alike, for a field that moves along in one of them only |
+
+## Properties
+
+Each of them is reactive.
+
+| Property | |
+|---|---|
+| `undo_length`, `redo_length` | How many steps there are to undo and to redo |
+| `is_undo_enabled`, `is_undo_disabled` | Whether `undo` would do anything |
+| `is_redo_enabled`, `is_redo_disabled` | Whether `redo` would do anything |
+| `is_enabled`, `is_disabled` | Whether changes are taken: not between `disable` and `enable` |
+| `has_changes_for_save` | Whether the value, as last taken, differs from `saved_json`. What changed since `disable` counts after `enable` |
+| `saved_json` | The value as its last save holds it, in JSON. Set it on a save |
+| `diffs_undo`, `diffs_redo` | The steps, each a diff in JSON, the next one to undo or to redo last |
+
+## Methods
+
+| Method | |
+|---|---|
+| `undo()`, `redo()` | Takes the last step back, or brings it back |
+| `clear()` | Empties the history. The value as it is now becomes the start and the saved one: for right after a load |
+| `disable()`, `enable()` | Holds the history off. `enable` takes what changed meanwhile as one change. The calls nest |
+| `as_one_step(fn)`, `as_one_step_async(fn)` | Runs `fn` and takes what it changed as one change |
+| `as_step_alone_async(fn)` | The same, and no change before or after joins the step: for changes that are not the user's. What the user changes while `fn` runs is in it |
+| `amend_for(fn)` | What `fn` changes joins the last step: a fact found about what was just added, as the length of a file |
+| `silent(fn)` | What `fn(rows)` changes is in no step, and undo never takes it back: a fact from outside, as the address of an uploaded file. Only for a value that is a list, and only for fields of its rows that no step changes: anything else leaves steps that no longer fit. `fn` is called several times: with the value, and with the rows the steps hold |
+| `undo_as_one(steps)` | Takes the last `steps` back as one: a single `redo` brings them all back |
+| `value_at(steps)` | A copy of the value as it was `steps` undos ago; `null` when there are fewer. Nothing is undone |
+| `mark()` | `{undo_length, last_diff}`: two marks are equal when nothing changed between them |
+| `capture()`, `capture_force()` | Takes a change now, with no wait for Vue. `capture_force` does so even between `disable` and `enable`, and calls no `before_capture` |
+| `$on('before_capture', fn)`, `$off('before_capture', fn)` | `fn` is called before a change is taken. What it changes is a part of that change |
+| `$destroy()` | Watches the value no more. A history lives on when the component that made it is gone; one made for a value that outlives the component is destroyed with it |
+
+`undo` and `redo` put a new copy in `object[prop]`. When what the last step
+changed is not as the step left it, `undo` throws an `AssertionError` and changes
+nothing.
+
+## What answers a change
+
+A `before_capture` listener, and with `post` a watcher, runs after an undo and a
+redo as well. It has to leave a value alone that is right already: one that sets
+`size` back to 1 whenever `kind` changes would do so after an undo too, and that
+would be a new step.
+
+## Rows that point at one another
+
+A copy has no shared objects: two places that held one object hold two equal
+ones after an undo. Link them again where the value is set; its content has to
+stay the same:
+
+```js
+computed: {
+    doc_history: {
+        get: function () {
+            return this.doc;
+        },
+        set: function (next) {
+            this.doc = doc_link(next);
+        },
+    },
+},
+created: function () {
+    this.history = vue_history(this, 'doc_history');
+},
+```

@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1260 400" width="1260" height="400" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif">
+<title>Undo and redo along the steps of a value</title><rect width="1260" height="400" rx="20" fill="#161B22"/>
+<line x1="216.0" y1="150" x2="324.0" y2="150" stroke="#3B434D" stroke-width="4"/>
+<line x1="456.0" y1="150" x2="564.0" y2="150" stroke="#3B434D" stroke-width="4"/>
+<line x1="696.0" y1="150" x2="804.0" y2="150" stroke="#3B434D" stroke-width="4" stroke-dasharray="7 8"/>
+<line x1="936.0" y1="150" x2="1044.0" y2="150" stroke="#3B434D" stroke-width="4" stroke-dasharray="7 8"/>
+<g opacity="1"><rect x="84.0" y="98.0" width="132" height="104" rx="12" fill="#21262D" stroke="#4A535E" stroke-width="2.5"/>
+<rect x="104.0" y="118.0" width="60" height="13" rx="6.5" fill="#7D8590"/>
+</g>
+<g opacity="1"><rect x="324.0" y="98.0" width="132" height="104" rx="12" fill="#21262D" stroke="#4A535E" stroke-width="2.5"/>
+<rect x="344.0" y="118.0" width="60" height="13" rx="6.5" fill="#7D8590"/>
+<rect x="344.0" y="143.0" width="84" height="13" rx="6.5" fill="#7D8590"/>
+</g>
+<g opacity="1"><rect x="564.0" y="98.0" width="132" height="104" rx="12" fill="#17382B" stroke="#42B883" stroke-width="4"/>
+<rect x="584.0" y="118.0" width="84" height="13" rx="6.5" fill="#42B883"/>
+<rect x="584.0" y="143.0" width="60" height="13" rx="6.5" fill="#42B883"/>
+</g>
+<g opacity="0.55"><rect x="804.0" y="98.0" width="132" height="104" rx="12" fill="#21262D" stroke="#4A535E" stroke-width="2.5" stroke-dasharray="7 6"/>
+<rect x="824.0" y="118.0" width="84" height="13" rx="6.5" fill="#7D8590"/>
+<rect x="824.0" y="143.0" width="60" height="13" rx="6.5" fill="#7D8590"/>
+<rect x="824.0" y="168.0" width="72" height="13" rx="6.5" fill="#7D8590"/>
+</g>
+<g opacity="0.55"><rect x="1044.0" y="98.0" width="132" height="104" rx="12" fill="#21262D" stroke="#4A535E" stroke-width="2.5" stroke-dasharray="7 6"/>
+<rect x="1064.0" y="118.0" width="84" height="13" rx="6.5" fill="#7D8590"/>
+<rect x="1064.0" y="143.0" width="72" height="13" rx="6.5" fill="#7D8590"/>
+</g>
+<path d="M608 214.0 C608 302.0, 390 302.0, 390 228.0" fill="none" stroke="#42B883" stroke-width="5" stroke-linecap="round"/><path d="M377 229.0 L390 209.0 L403 229.0 Z" fill="#42B883"/>
+<rect x="421.0" y="268.0" width="156" height="50" rx="10" fill="#21262D" stroke="#4A535E" stroke-width="2.5"/><text x="499.0" y="301.0" font-size="23" font-weight="600" text-anchor="middle" fill="#E6EDF3">Undo (2)</text>
+<path d="M652 214.0 C652 302.0, 870 302.0, 870 228.0" fill="none" stroke="#42B883" stroke-width="5" stroke-linecap="round"/><path d="M857 229.0 L870 209.0 L883 229.0 Z" fill="#42B883"/>
+<rect x="683.0" y="268.0" width="156" height="50" rx="10" fill="#21262D" stroke="#4A535E" stroke-width="2.5"/><text x="761.0" y="301.0" font-size="23" font-weight="600" text-anchor="middle" fill="#E6EDF3">Redo (2)</text>
+</svg>

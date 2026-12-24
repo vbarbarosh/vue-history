@@ -119,6 +119,26 @@ describe(`index.html on Vue ${process.env.VUE}`, function () {
         await page.locator('#board button', {hasText: 'Undo'}).click();
         assert.deepStrictEqual(await box.boundingBox(), before);
     });
+    it('keeps the box under the pointer when the page is zoomed', async function () {
+        const box = page.locator('#board .demo-box', {hasText: 'A'});
+        await box.scrollIntoViewIfNeeded();
+        const before = await box.boundingBox();
+
+        // At 125% a mouse goes 5 pixels of the screen for each 4 of the page
+        await page.evaluate(function () {
+            for (const key of ['movementX', 'movementY']) {
+                const {get} = Object.getOwnPropertyDescriptor(MouseEvent.prototype, key);
+                Object.defineProperty(MouseEvent.prototype, key, {
+                    get: function () {
+                        return get.call(this)*1.25;
+                    },
+                });
+            }
+        });
+        await drag('A', 40, 12);
+        const after = await box.boundingBox();
+        assert.deepStrictEqual([after.x - before.x, after.y - before.y], [40, 12]);
+    });
     it('makes one step of three rows that load one after another', async function () {
         await page.locator('#list button', {hasText: 'Load three'}).click();
         await page.locator('#list input[title=Title]').nth(4).waitFor();

@@ -8,7 +8,7 @@ const demo_board = {
         <div class="demo">
             <div class="demo-board">
                 <div v-for="box in boxes"
-                     v-on:pointerdown="pointerdown_box"
+                     v-on:pointerdown="pointerdown_box(box, $event)"
                      v-on:pointermove="pointermove_box(box, $event)"
                      v-on:lostpointercapture="lostpointercapture_box"
                      v-bind:key="box.uid"
@@ -37,6 +37,7 @@ const demo_board = {
                 {uid: 'C', left: 220, top: 20},
             ],
             options: {squash: false, before_squash: diff_places_complete},
+            grip_by_pointer_id: {},
             history: null,
         };
     },
@@ -44,14 +45,18 @@ const demo_board = {
         render_transform: function (box) {
             return `translate(${box.left}px, ${box.top}px)`;
         },
-        pointerdown_box: function (event) {
+        pointerdown_box: function (box, event) {
             event.currentTarget.setPointerCapture(event.pointerId);
+            this.grip_by_pointer_id[event.pointerId] = {x: event.pageX - box.left, y: event.pageY - box.top};
             this.history.disable();
         },
+        // By the place of the pointer, not by `movementX`: that counts the pixels
+        // of the screen, and on a zoomed page the box would run ahead
         pointermove_box: function (box, event) {
             if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-                box.left += event.movementX;
-                box.top += event.movementY;
+                const grip = this.grip_by_pointer_id[event.pointerId];
+                box.left = Math.round(event.pageX - grip.x);
+                box.top = Math.round(event.pageY - grip.y);
             }
         },
         lostpointercapture_box: function () {

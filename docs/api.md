@@ -47,24 +47,39 @@ the same fields, however long the pause between them: a box dragged three times 
 step, and one undo puts it back where the first drag began. A checkbox ticked and
 unticked leaves no step then. The first change after an undo or a redo is a step of its
 own all the same. With `squash_timeout_ms` as well, a change that comes later than that
-is a step of its own; the pause before a drag given to `as_one_step_async` ends as the
-drag begins, however long it lasts.
+is a step of its own; the pause before a drag given to `as_one_step` ends as the drag
+begins, however long it lasts.
 
 A change made in the very tick of an `undo`, a `redo` or an `undo_as_one` is taken
 first. So an undo right after a change takes that change back, and right after a
 change there is nothing to redo.
 
-## A drag
+## Where a change goes
 
-A drag is one process, from the press to the release. Give it whole to
-`as_one_step_async`, as a function that returns its promise: the history waits for it,
-and all that changes meanwhile, by the pointer or by the app, is one step. With
-[dd](https://vbarbarosh.github.io/dd/):
+A change is a step by itself. When it has to go elsewhere, make it in one of these: the
+name says where it goes.
+
+| | What `fn` changes | For example |
+|---|---|---|
+| `as_one_step(fn)` | is one step, all of it | a drag, rows that load one after another |
+| `as_separate_step(fn)` | is one step, and no change before it or after it joins it | what the app does by itself, not the user |
+| `into_last_step(fn)` | goes into the last step, and is undone with it | the length of a sound, measured after it was added |
+| `into_every_step(fn)` | goes into every step and into the value: no undo takes it back | the address of a file, uploaded while the user worked on |
+
+`as_one_step` and `as_separate_step` give back what `fn` returns. When that is a promise,
+the step is open until it settles, and all that changes meanwhile, by the user or by the
+app, is in it. Such calls nest: the step closes with the last of them. The other two wait
+for no promise.
+
+### A drag is one step
+
+A drag is one process, from the press to the release. Give it whole to `as_one_step`, as a
+function that returns its promise. With [dd](https://vbarbarosh.github.io/dd/):
 
 ```js
 methods: {
     mousedown_box: function (box, event) {
-        this.history.as_one_step_async(() => box_drag(box, event));
+        this.history.as_one_step(() => box_drag(box, event));
     },
 },
 ```
@@ -87,81 +102,23 @@ function box_drag(box, event)
 }
 ```
 
-So goes all that takes its time and is one act for the user: rows that load one after
-another, a dialog whose fields change the value while it is open.
+So goes all that takes its time and is one act for the user: a dialog whose fields change
+the value while it is open is one step too.
 
-## Options
+### Into the last step
 
-| Option | |
-|---|---|
-| `flush` | `pre`, the default: a change is taken as soon as Vue tells of it. `post`: a tick later, once the app's own watchers are done, and what they changed in answer is a part of the same step. A batch, a `capture`, an `amend_for` and a `clear` are taken at once, and the answers to them join a tick later |
-| `squash` | `true`: two changes, one after the other, are one step when they change the same fields. `false`, the default: only within one gesture. Read at each change, so an app may switch it in the object it gave |
-| `squash_timeout_ms` | The pause, in milliseconds, after which a change no longer joins the step before it. `1000` by default; with `squash: true` there is no limit until one is given. Read at each change too |
-| `before_squash(diff_prev, diff_next)` | Called before a change is tried on the last step, with the [diffs](https://github.com/benjamine/jsondiffpatch/blob/master/docs/deltas.md) of both. They merge when they hold the same fields, so an app can make them alike, for a field that moves along in one of them only: [demos/board.js](../demos/board.js) does so for a drag straight sideways |
+The steps to redo stay, up to the first that no longer fits: one that goes into a list
+where `fn` added, removed or moved rows, or into an object that `fn` took away. With no
+step there, the history starts from the change.
 
-## Properties
+### Into every step
 
-Each of them is reactive.
-
-| Property | |
-|---|---|
-| `undo_length`, `redo_length` | How many steps there are to undo and to redo |
-| `is_undo_enabled`, `is_undo_disabled` | Whether `undo` would do anything |
-| `is_redo_enabled`, `is_redo_disabled` | Whether `redo` would do anything |
-| `is_enabled`, `is_disabled` | Whether changes are taken: not while an `as_one_step_async` runs |
-| `has_changes_for_save` | Whether the value, as last taken, differs from `saved_json`. What changes while an `as_one_step_async` runs counts once it is over |
-| `saved_json` | The value as its last save holds it, in JSON. Set it on a save |
-| `diffs_undo`, `diffs_redo` | The steps, each a diff in JSON, the next one to undo or to redo last |
-
-## Methods
-
-| Method | |
-|---|---|
-| `undo()`, `redo()` | Takes the last step back, or brings it back |
-| `clear()` | Empties the history. The value as it is now becomes the start and the saved one: for right after a load |
-| `as_one_step(fn)`, `as_one_step_async(fn)` | Runs `fn` and takes what it changed as one change. `as_one_step_async` waits for the promise that `fn` returns, however long. They nest |
-| `as_step_alone_async(fn)` | The same, and no change before or after joins the step: for changes that are not the user's. What the user changes while `fn` runs is in it |
-| `amend_for(fn)` | What `fn` changes joins the last step: a fact found about what was just added, as the length of a file. The steps to redo stay, up to the first that no longer fits: one that goes into a list where `fn` added, removed or moved rows, or into an object that `fn` took away |
-| `silent(fn)` | What `fn(rows)` changes is in no step, and undo never takes it back: [a fact from outside](#a-fact-from-outside), as the address of an uploaded file. Only for a value that is a list |
-| `undo_as_one(steps)` | Takes the last `steps` back as one: a single `redo` brings them all back |
-| `value_at(steps)` | A copy of the value as it was `steps` undos ago; `null` when there are fewer. Nothing is undone |
-| `mark()` | `{undo_length, last_diff}`: two marks are equal when nothing changed between them |
-| `capture()`, `capture_force()` | Takes a change now, with no wait for Vue. `capture_force` does so even while an `as_one_step_async` runs, and calls no `before_capture` |
-| `$on('before_capture', fn)`, `$off('before_capture', fn)` | `fn` is called before a change is taken, and at each change while the history is held off. What it changes is a part of that change. It is called again until it leaves the value alone, 10 times at most |
-| `$destroy()` | Watches the value no more. A history lives on when the component that made it is gone; one made for a value that outlives the component is destroyed with it |
-
-`undo` and `redo` put a new copy in `object[prop]`. When what the last step
-changed is not as the step left it, `undo` throws an `AssertionError` and changes
-nothing.
-
-### For authors of libraries
-
-`disable()` holds the history off, and `enable()` takes what changed meanwhile as one
-change. The calls nest. They are what `as_one_step_async` is made of, for the rare case
-that has no function to wait for. Do not use them in an app: an `enable()` that an error
-or an early return skips leaves the history off for good, where `as_one_step_async` ends
-by itself.
-
-## What answers a change
-
-What a `before_capture` listener changes is never a step of its own. It is a part of
-the change it answers; after an `amend_for`, a `silent`, an undo or a redo it is a part
-of the last step, and the steps to redo stay.
-
-A listener, and with `post` a watcher, runs after an undo and a redo as well. It has
-to leave a value alone that is right already: one that sets `size` back to 1 whenever
-`kind` changes would do so after an undo too. When a listener does it, the size that
-was there is lost; when a watcher does, that is a new step.
-
-## A fact from outside
-
-A file is uploaded while the user works on. Its address is no step of theirs: `silent`
-sets it in the value, and in every step that holds the row. A step with nothing left to
-change is gone.
+A file is uploaded while the user works on. Its address is no step of theirs: it goes into
+every step that holds the row, and into the value.
 
 ```js
 // The file of the row `uid` is at `src` now
-this.history.silent(function (rows) {
+this.history.into_every_step(function (rows) {
     for (const row of rows) {
         if (row.uid === uid) {
             row.src = src;
@@ -170,13 +127,87 @@ this.history.silent(function (rows) {
 });
 ```
 
-`fn` is called many times: with the value, and with the rows each step touched, as they
-were before it and after it, most often one alone in a list. So `fn`
+This is for a value that is a list. `fn` is called many times: with the value, and with the
+rows each step touched, as they were before it and after it, most often one alone in a
+list. So `fn`
 
 * finds its row by its fields, never by its place, and a list may lack it;
 * gives the same row the same each time: a time or a new `uid` is made before the call;
-* changes what follows from the fact as well: left to a watcher, that would be a step;
+* changes what follows from it as well: left to a watcher, that would be a step;
 * adds, removes and moves no row: the steps would no longer fit, and undo would refuse them.
+
+A step with nothing left to change is gone.
+
+## Options
+
+| Option | |
+|---|---|
+| `flush` | `pre`, the default: a change is taken as soon as Vue tells of it. `post`: a tick later, once the app's own watchers are done, and what they changed in answer is a part of the same step. What goes through a function of the history, as `as_one_step`, is taken at once, and the answers to it join a tick later |
+| `squash` | `true`: two changes, one after the other, are one step when they change the same fields. `false`, the default: only within one gesture. Read at each change, so an app may switch it in the object it gave |
+| `squash_timeout_ms` | The pause, in milliseconds, after which a change no longer joins the step before it. `1000` by default; with `squash: true` there is no limit until one is given. Read at each change too |
+| `before_squash(diff_prev, diff_next)` | Called before a change is tried on the last step, with the [diffs](https://github.com/benjamine/jsondiffpatch/blob/master/docs/deltas.md) of both. They merge when they hold the same fields, so an app can make them alike, for a field that moves along in one of them only: [demos/board.js](../demos/board.js) does so for a drag straight sideways |
+
+## The history
+
+Each property is reactive.
+
+| To undo and to redo | |
+|---|---|
+| `undo()`, `redo()` | Takes the last step back, or brings it back |
+| `undo_length`, `redo_length` | How many steps there are to undo and to redo |
+| `is_undo_disabled`, `is_redo_disabled` | For the buttons: there is no such step, or a step is open |
+| `undo_as_one(steps)` | Takes the last `steps` back as one: a single `redo` brings them all back |
+| `clear()` | Empties the history. The value as it is now becomes the start and the saved one: for right after a load |
+
+| To save | |
+|---|---|
+| `has_changes_for_save` | Whether the value, as last taken, differs from `saved_json`. What changes while a step is open counts once it closes |
+| `saved_json` | The value as its last save holds it, in JSON. Set it on a save |
+
+| To look back | |
+|---|---|
+| `state_uid` | Tells whether anything changed since: two are equal only when the value is in the same state, as last taken. Each step brings a new one, an undo brings back the one before. What goes into every step leaves it |
+| `value_at(steps)` | A copy of the value as it was `steps` undos ago; `null` when there are fewer. Nothing is undone |
+| `diffs_undo`, `diffs_redo` | The steps, each a diff in JSON, the next one to undo or to redo last |
+
+| The rest | |
+|---|---|
+| `on_change(fn)` | Calls `fn` at each change, for [what follows it](#what-follows-a-change). Returns the function that stops it |
+| `is_step_open` | Whether a step is open: a drag goes on, rows are loading |
+| `destroy()` | Watches the value no more. A history lives on when the component that made it is gone; one made for a value that outlives the component is destroyed with it |
+
+`undo` and `redo` put a new copy in `object[prop]`. When what the last step
+changed is not as the step left it, `undo` throws an `AssertionError` and changes
+nothing.
+
+### For authors of libraries
+
+`step_begin()` opens a step, and `step_end()` closes it: all that changes between the two
+is one step. The calls nest. They are what `as_one_step` is made of, for the rare case that
+has no function to wait for. Do not use them in an app: a `step_end()` that an error or an
+early return skips leaves the step open for good, where `as_one_step` ends by itself.
+
+## What follows a change
+
+A total follows the rows it adds up, a selection loses a row that is gone. Such a change is
+no step of its own: make it in `on_change`.
+
+```js
+created: function () {
+    this.history = vue_history(this, 'doc');
+    this.history.on_change(this.refresh_total);
+},
+```
+
+`fn` is called before a change becomes a step, at each change while a step is open, and at
+each undo and redo. What it changes is a part of the change it follows; after an undo, a
+redo, or what went into the last step or into every step, it is a part of the last step,
+and the steps to redo stay. It is called again until it leaves the value alone, 10 times at
+most.
+
+`fn`, and with `post` a watcher too, has to leave a value alone that is right already: one
+that sets `size` back to 1 whenever `kind` changes would do so after an undo too. When
+`fn` does it, the size that was there is lost; when a watcher does, that is a new step.
 
 ## Rows that point at one another
 

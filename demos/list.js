@@ -3,7 +3,7 @@ import vue_history from '@vbarbarosh/vue-history';
 let last_uid = 0;
 
 // Every click is a step. Load three takes its time, a row after a row, and is
-// one step too: the history is held off until it ends
+// one step too: the step is open until it ends
 const demo_list = {
     template: `
         <div class="demo">
@@ -11,7 +11,7 @@ const demo_list = {
                 <button v-on:click="history.undo" v-bind:disabled="history.is_undo_disabled" type="button">Undo ({{ history.undo_length }})</button>
                 <button v-on:click="history.redo" v-bind:disabled="history.is_redo_disabled" type="button">Redo ({{ history.redo_length }})</button>
                 <button v-on:click="click_add" type="button">Add</button>
-                <button v-on:click="click_load_three" v-bind:disabled="history.is_disabled" type="button">Load three</button>
+                <button v-on:click="click_load_three" v-bind:disabled="history.is_step_open" type="button">Load three</button>
             </p>
             <p v-for="(row, i) in rows" v-bind:key="row.uid" class="demo-row">
                 <input v-model="row.is_done" type="checkbox" title="Done" />
@@ -40,7 +40,7 @@ const demo_list = {
         },
         click_load_three: async function () {
             const _this = this;
-            await this.history.as_one_step_async(async function () {
+            await this.history.as_one_step(async function () {
                 for (const title of ['Tea', 'Milk', 'Honey']) {
                     await delay(300);
                     _this.rows.push(make_row(title));

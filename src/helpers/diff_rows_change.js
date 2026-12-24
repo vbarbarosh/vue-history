@@ -1,4 +1,3 @@
-import is_same_json from './is_same_json.js';
 import unpatch from './unpatch.js';
 
 // A step on a list as if `fn(rows)` had changed the rows before it, null when
@@ -21,9 +20,7 @@ function diff_rows_change(inst, diff_json, rows, fn)
             return null;
         }
     }
-
-    // The same step keeps its text, and a `mark` with it
-    return is_same_json(diff, JSON.parse(diff_json)) ? diff_json : JSON.stringify(diff);
+    return JSON.stringify(diff);
 }
 
 function deltas_change(inst, diff, rows, fn)

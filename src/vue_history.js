@@ -1,3 +1,4 @@
+import call_finally from './helpers/call_finally.js';
 import diff_arrays from './helpers/diff_arrays.js';
 import diff_objects from './helpers/diff_objects.js';
 import diff_rows_change from './helpers/diff_rows_change.js';
@@ -19,6 +20,9 @@ const SQUASH_TIMEOUT_MS = 1000;
 // The listeners are asked again while they go on changing the value: so many
 // times at most, for one that never leaves it alone
 const ANSWERS_MAX = 10;
+
+// The uid of the last state of any history on the page
+let state_uid_last = 0;
 
 // Undo and redo of `object[prop]`, the value: plain JSON data that Vue
 // watches. Every change of it becomes a step by itself.
@@ -44,46 +48,41 @@ function make_history(object, prop, options)
     inst.processor.pipes.diff.replace('arrays', diff_arrays);
     inst.processor.pipes.diff.replace('objects', diff_objects);
     const gesture = gesture_listen();
-    const listeners_by_event = {before_capture: new Set()};
+    const listeners = new Set();
+
+    // A step is {uid, diff_json}: the uid of the state it leads to, and its diff
+    // in JSON. The next one to undo or to redo stands last
+    const state = reactive({steps_undo: [], steps_redo: [], start_uid: state_uid_next(), open_counter: 0});
 
     // The value as last taken, which the next change is measured from
     const prev = shallowRef(inst.clone(value_raw()));
     const saved = computed(() => json_parse(out.saved_json));
     const out = reactive({
-        // The steps, each a diff in JSON, the next one to undo or to redo last
-        diffs_undo: [],
-        diffs_redo: [],
-        disable_counter: 0,
+        undo_length: computed(() => state.steps_undo.length),
+        redo_length: computed(() => state.steps_redo.length),
+        is_undo_disabled: computed(() => out.is_step_open || (out.undo_length === 0)),
+        is_redo_disabled: computed(() => out.is_step_open || (out.redo_length === 0)),
+        is_step_open: computed(() => state.open_counter > 0),
+        state_uid: computed(() => (out.undo_length > 0) ? state.steps_undo[out.undo_length - 1].uid : state.start_uid),
         // The value as its last save holds it, in JSON: a save keeps the
         // text here, and so does `clear`, after a load
         saved_json: JSON.stringify(value_raw()),
-        // Asked of `prev`, which is new with each change taken: a drag, which
-        // holds the history off, does not compare the whole value at each move.
-        // Two texts may differ in nothing but the order of the keys
+        // Asked of `prev`, which is new with each change taken: while a step is
+        // open, a drag, the whole value is not compared at each move. Two texts
+        // may differ in nothing but the order of the keys
         has_changes_for_save: computed(() => (JSON.stringify(prev.value) !== out.saved_json) && Boolean(inst.diff(saved.value, prev.value))),
-        is_enabled: computed(() => out.disable_counter === 0),
-        is_disabled: computed(() => !out.is_enabled),
-        is_undo_enabled: computed(() => out.is_enabled && (out.undo_length > 0)),
-        is_undo_disabled: computed(() => !out.is_undo_enabled),
-        is_redo_enabled: computed(() => out.is_enabled && (out.redo_length > 0)),
-        is_redo_disabled: computed(() => !out.is_redo_enabled),
-        undo_length: computed(() => out.diffs_undo.length),
-        redo_length: computed(() => out.diffs_redo.length),
-        $destroy,
-        $off,
-        $on,
-        amend_for,
+        diffs_undo: computed(() => state.steps_undo.map(v => v.diff_json)),
+        diffs_redo: computed(() => state.steps_redo.map(v => v.diff_json)),
         as_one_step,
-        as_one_step_async,
-        as_step_alone_async,
-        capture,
-        capture_force,
+        as_separate_step,
         clear,
-        disable,
-        enable,
-        mark,
+        destroy,
+        into_every_step,
+        into_last_step,
+        on_change,
         redo,
-        silent,
+        step_begin,
+        step_end,
         undo,
         undo_as_one,
         value_at,
@@ -94,8 +93,8 @@ function make_history(object, prop, options)
     let squash_gesture_index = null;
     let squash_time = 0;
 
-    // When the change to be taken next began, if it is held off
-    let hold_time = null;
+    // When the step that is open began
+    let open_time = null;
     let is_capturing = false;
 
     // The value as the listeners left it
@@ -112,18 +111,19 @@ function make_history(object, prop, options)
     const watch_stop = watch(() => object[prop], (options.flush === 'post') ? capture_later : capture_told, {deep: true});
     return out;
 
-    // `before_capture`: a change is about to be taken. What the listener
-    // changes in the value is part of that change
-    function $on(event, listener) {
-        listeners_by_event[event].add(listener);
-    }
-
-    function $off(event, listener) {
-        listeners_by_event[event].delete(listener);
+    // `fn` is called at each change, before it becomes a step, and at an undo's and
+    // a redo's. What it changes in the value is a part of the same step. Returns
+    // the function that stops it
+    function on_change(fn) {
+        const listener = {fn};
+        listeners.add(listener);
+        return function () {
+            listeners.delete(listener);
+        };
     }
 
     // Watches the value no more
-    function $destroy() {
+    function destroy() {
         watch_stop();
     }
 
@@ -131,15 +131,15 @@ function make_history(object, prop, options)
     // there is nothing to redo, though Vue has not told of it yet
     function undo() {
         capture_untold();
-        if (out.is_undo_enabled) {
-            step_move(out.diffs_undo, out.diffs_redo, unpatch);
+        if (!out.is_undo_disabled) {
+            step_move(state.steps_undo, state.steps_redo, unpatch);
         }
     }
 
     function redo() {
         capture_untold();
-        if (out.is_redo_enabled) {
-            step_move(out.diffs_redo, out.diffs_undo, patch);
+        if (!out.is_redo_disabled) {
+            step_move(state.steps_redo, state.steps_undo, patch);
         }
     }
 
@@ -147,17 +147,18 @@ function make_history(object, prop, options)
     // all back, as a single undo then takes them back
     function undo_as_one(steps) {
         capture_untold();
-        if (out.is_disabled || (steps < 1) || (steps > out.undo_length)) {
+        if (out.is_step_open || (steps < 1) || (steps > out.undo_length)) {
             return;
         }
         const next = value_at(steps);
+        const uid = out.state_uid;
         const diff_json = JSON.stringify(inst.diff(next, prev.value));
         value_set(next);
-        out.diffs_undo.splice(-steps, steps);
+        state.steps_undo.splice(-steps, steps);
 
         // No diff at all: the steps cancelled out
         if (diff_json) {
-            out.diffs_redo.push(diff_json);
+            state.steps_redo.push({uid, diff_json});
         }
         capture_answers();
     }
@@ -165,110 +166,93 @@ function make_history(object, prop, options)
     // Empties the history: the value as it is now is where it starts, and is
     // the saved one
     function clear() {
-        out.diffs_undo = [];
-        out.diffs_redo = [];
+        state.steps_undo = [];
+        state.steps_redo = [];
+        state.start_uid = state_uid_next();
         out.saved_json = JSON.stringify(value_raw());
         prev.value = inst.clone(value_raw());
         squash_gesture_index = null;
         answers_await();
     }
 
-    // Holds the history off until `enable`, which takes what changed meanwhile
-    // as one change. The calls nest; an `enable` too many does no harm
-    function disable() {
-        hold_time ??= Date.now();
-        out.disable_counter++;
+    // Opens a step: all that changes until `step_end` is in it. The calls nest; a
+    // `step_end` too many does no harm
+    function step_begin() {
+        open_time ??= Date.now();
+        state.open_counter++;
     }
 
-    function enable() {
-        out.disable_counter = Math.max(0, out.disable_counter - 1);
+    function step_end() {
+        state.open_counter = Math.max(0, state.open_counter - 1);
         capture();
     }
 
-    // The changes `fn` makes are taken all at once, as one change
+    // All that changes until `fn` has ended is one step. `fn` may return a promise,
+    // of a drag or a load: the step is open until it settles
     function as_one_step(fn) {
-        disable();
-        try {
-            return fn();
-        }
-        finally {
-            enable();
-        }
+        step_begin();
+        return call_finally(fn, step_end);
     }
 
-    async function as_one_step_async(fn) {
-        disable();
-        try {
-            return await fn();
-        }
-        finally {
-            enable();
-        }
-    }
-
-    // As as_one_step_async, and the step stands alone: it joins no step of the
-    // user's gesture before it, and no change after it joins it. For changes
-    // that are not the user's, which one undo has to take back alone
-    async function as_step_alone_async(fn) {
+    // As as_one_step, and the step stands apart: it joins no step of the user's
+    // gesture before it, and no change after it joins it. For changes that are not
+    // the user's, which one undo has to take back alone
+    function as_separate_step(fn) {
         // What the user changed in this very tick is a step of its own
         capture();
         squash_gesture_index = null;
-        try {
-            return await as_one_step_async(fn);
-        }
-        finally {
+        return call_finally(() => as_one_step(fn), function () {
             squash_gesture_index = null;
-        }
+        });
     }
 
-    // The changes `fn` makes join the last step, not a step of their own: a
-    // fact found about the value, as the length of a file just added, belongs
-    // to the change that brought it. With no step to join, the history starts
-    // from them; inside a batch, or in a listener, the step to come takes them
-    // as any other
-    function amend_for(fn) {
-        if (out.is_disabled || is_capturing) {
+    // What `fn` changes goes into the last step, and is undone with it: the length
+    // of a sound, measured after it was added, belongs to the change that added it.
+    // With no step there, the history starts from it; while a step is open, or in
+    // `on_change`, the step to come takes it as any other change
+    function into_last_step(fn) {
+        if (out.is_step_open || is_capturing) {
             fn();
             return;
         }
         capture_force();
 
-        // A batch that `fn` makes is no step of its own either
-        out.disable_counter++;
+        // A step that `fn` makes is no step of its own either
+        state.open_counter++;
         try {
             fn();
         }
         finally {
-            out.disable_counter--;
+            state.open_counter--;
         }
         if (diff_untold()) {
             listeners_ask();
             step_amend();
         }
-        hold_time = null;
+        open_time = null;
     }
 
-    // The changes `fn(rows)` makes are no step and no part of one: a fact that
-    // arrives from outside, as the address of a file uploaded in the
-    // background. The history reads as if the rows had always been so: undo and
-    // redo never take the change back. For a value that is a list. The value
-    // itself comes last: when `fn` throws, nothing has changed
-    function silent(fn) {
+    // What `fn(rows)` changes goes into every step and into the value, and no undo
+    // or redo loses it: the address of a file, uploaded while the user worked on.
+    // The history reads as if the rows had always been so. For a value that is a
+    // list. The value itself comes last: when `fn` throws, nothing has changed
+    function into_every_step(fn) {
         const value_next = inst.clone(prev.value);
-        const diffs_undo = out.diffs_undo.slice();
-        const diffs_redo = out.diffs_redo.slice();
+        const steps_undo = [];
+        const steps_redo = [];
 
         let rows = inst.clone(prev.value);
-        for (let i = diffs_undo.length - 1; i >= 0; --i) {
-            const diff = JSON.parse(diffs_undo[i]);
-            diffs_undo[i] = diff_rows_change(inst, diffs_undo[i], rows, fn);
-            rows = unpatch(rows, diff);
+        for (let i = out.undo_length - 1; i >= 0; --i) {
+            const {uid, diff_json} = state.steps_undo[i];
+            steps_undo.unshift({uid, diff_json: diff_rows_change(inst, diff_json, rows, fn)});
+            rows = unpatch(rows, JSON.parse(diff_json));
         }
 
         rows = inst.clone(prev.value);
-        for (let i = diffs_redo.length - 1; i >= 0; --i) {
-            rows = patch(rows, JSON.parse(diffs_redo[i]));
-            diffs_redo[i] = diff_rows_change(inst, diffs_redo[i], rows, fn);
+        for (let i = out.redo_length - 1; i >= 0; --i) {
+            const {uid, diff_json} = state.steps_redo[i];
+            rows = patch(rows, JSON.parse(diff_json));
+            steps_redo.unshift({uid, diff_json: diff_rows_change(inst, diff_json, rows, fn)});
         }
 
         for (const value of [value_next, object[prop]]) {
@@ -278,18 +262,13 @@ function make_history(object, prop, options)
         }
 
         prev.value = value_next;
-        if (diffs_undo[diffs_undo.length - 1] === null) {
+
+        // A step with nothing left to change goes
+        if ((steps_undo.length > 0) && !steps_undo[steps_undo.length - 1].diff_json) {
             squash_gesture_index = null;
         }
-        out.diffs_undo = diffs_undo.filter(Boolean);
-        out.diffs_redo = diffs_redo.filter(Boolean);
-    }
-
-    // Where the history ends: how many steps it has and its last one. A merge
-    // rewrites the last step, so the count alone would miss it
-    function mark() {
-        const {diffs_undo, undo_length} = out;
-        return {undo_length, last_diff: diffs_undo[undo_length - 1] ?? null};
+        state.steps_undo = steps_undo.filter(v => v.diff_json);
+        state.steps_redo = steps_redo.filter(v => v.diff_json);
     }
 
     // A copy of the value as it was `steps` undos ago, 0 for now; null when
@@ -300,7 +279,7 @@ function make_history(object, prop, options)
         }
         let value = inst.clone((steps > 0) ? prev.value : value_raw());
         for (let i = 1; i <= steps; ++i) {
-            value = unpatch(value, JSON.parse(out.diffs_undo[out.undo_length - i]));
+            value = unpatch(value, JSON.parse(state.steps_undo[out.undo_length - i].diff_json));
         }
         return value;
     }
@@ -309,13 +288,13 @@ function make_history(object, prop, options)
     // answer. With nothing new they answer the last step, or an undo or a redo:
     // what they change is no step, for it is not the user's
     function capture() {
-        // From a listener that ends a batch of its own
+        // From a listener that ends a step of its own
         if (is_capturing) {
             return;
         }
-        const is_answer = out.is_enabled && (listeners_by_event.before_capture.size > 0) && !diff_untold();
+        const is_answer = !out.is_step_open && (listeners.size > 0) && !diff_untold();
         listeners_ask();
-        if (out.is_disabled) {
+        if (out.is_step_open) {
             return;
         }
         if (is_answer) {
@@ -324,7 +303,7 @@ function make_history(object, prop, options)
         else {
             capture_force();
         }
-        hold_time = null;
+        open_time = null;
     }
 
     // Vue tells of each change, of what the listeners changed too. Asked again of
@@ -332,7 +311,7 @@ function make_history(object, prop, options)
     // have no end
     function capture_told() {
         const is_answered = is_same_json(answered, value_raw());
-        if (!is_answered || (out.is_enabled && diff_untold())) {
+        if (!is_answered || (!out.is_step_open && diff_untold())) {
             capture();
         }
     }
@@ -352,7 +331,7 @@ function make_history(object, prop, options)
         if (unanswered && !unanswered.is_told) {
             return;
         }
-        const is_answer = (unanswered !== null) && out.is_enabled && Boolean(diff_untold());
+        const is_answer = (unanswered !== null) && !out.is_step_open && Boolean(diff_untold());
         unanswered = null;
         if (is_answer) {
             listeners_ask();
@@ -382,7 +361,6 @@ function make_history(object, prop, options)
     // Asks the listeners until they leave the value alone: one may answer what
     // another has changed
     function listeners_ask() {
-        const listeners = listeners_by_event.before_capture;
         if (listeners.size === 0) {
             return;
         }
@@ -390,8 +368,8 @@ function make_history(object, prop, options)
         try {
             answered = inst.clone(value_raw());
             for (let i = 0; i < ANSWERS_MAX; ++i) {
-                for (const listener of listeners) {
-                    listener();
+                for (const {fn} of listeners) {
+                    fn();
                 }
                 if (is_same_json(answered, value_raw())) {
                     return;
@@ -404,11 +382,11 @@ function make_history(object, prop, options)
         }
     }
 
-    // Takes what changed since the last step, now, held off or not
+    // Takes what changed since the last step, and asks no listener
     function capture_force() {
         const diff = diff_untold();
         if (diff) {
-            out.diffs_redo = [];
+            state.steps_redo = [];
             step_add(diff);
             prev.value = inst.clone(value_raw());
             answers_await();
@@ -430,9 +408,8 @@ function make_history(object, prop, options)
 
     function step_add(diff) {
         const time = Date.now();
-        const diff_json = JSON.stringify(diff);
         if (is_squash_open(time)) {
-            const last = {value: JSON.parse(out.diffs_undo[out.undo_length - 1])};
+            const last = {value: JSON.parse(state.steps_undo[out.undo_length - 1].diff_json)};
             options.before_squash?.(last.value, diff);
             switch (diff_squash(last, {value: diff})) {
             case 'return_to_origin':
@@ -447,13 +424,13 @@ function make_history(object, prop, options)
                 return;
             }
         }
-        out.diffs_undo.push(diff_json);
+        state.steps_undo.push({uid: state_uid_next(), diff_json: JSON.stringify(diff)});
         squash_gesture_index = gesture.index;
         squash_time = time;
     }
 
     function step_replace(diff) {
-        out.diffs_undo.splice(-1, 1, JSON.stringify(diff));
+        state.steps_undo.splice(-1, 1, {uid: state_uid_next(), diff_json: JSON.stringify(diff)});
     }
 
     // What changed since the last step becomes a part of it. With no step there,
@@ -468,6 +445,7 @@ function make_history(object, prop, options)
         prev.value = inst.clone(value_raw());
         answers_await();
         if (!has_step) {
+            state.start_uid = state_uid_next();
             return;
         }
         const diff = inst.diff(before, value_raw());
@@ -480,7 +458,7 @@ function make_history(object, prop, options)
     }
 
     function step_drop() {
-        out.diffs_undo.pop();
+        state.steps_undo.pop();
         squash_gesture_index = null;
     }
 
@@ -488,10 +466,10 @@ function make_history(object, prop, options)
     // and leaves everything as it was. It is applied to a copy, which Vue 2
     // makes reactive whole: a field put back on the live value would not be
     function step_move(src, dest, apply) {
-        const diff_json = src[src.length - 1];
-        value_set(apply(inst.clone(prev.value), JSON.parse(diff_json)));
+        const step = src[src.length - 1];
+        value_set(apply(inst.clone(prev.value), JSON.parse(step.diff_json)));
         src.pop();
-        dest.push(diff_json);
+        dest.push(step);
         capture_answers();
     }
 
@@ -529,31 +507,34 @@ function make_history(object, prop, options)
         return toRaw(object[prop]);
     }
 
-    // The steps to redo, made again over a value that `amend_for` changed: a
+    // The steps to redo, made again over a value that `into_last_step` changed: a
     // step that takes a row away holds the row whole, as it was. One that no
     // longer fits goes, and all after it: it would take away another row
     function redo_rebase() {
-        const diffs = [];
+        const steps = [];
 
         // What the next step was made over, and what it is to be made over now
         let before_was = prev.value;
         let before = inst.clone(value_raw());
         for (let i = out.redo_length - 1; i >= 0; --i) {
-            const diff = JSON.parse(out.diffs_redo[i]);
+            const {uid, diff_json} = state.steps_redo[i];
+            const diff = JSON.parse(diff_json);
             if (!is_diff_fitting(diff, before_was, before, key_from_row)) {
                 break;
             }
+            const after_was = patch(inst.clone(before_was), diff);
             const after = patch(inst.clone(before), diff);
             const diff_next = inst.diff(before, after);
 
-            // No diff at all: `amend_for` did what the step would do
+            // No diff at all: `into_last_step` did what the step would do
             if (diff_next) {
-                diffs.unshift(is_same_json(diff, diff_next) ? out.diffs_redo[i] : JSON.stringify(diff_next));
+                const uid_next = is_same_json(after, after_was) ? uid : state_uid_next();
+                steps.unshift({uid: uid_next, diff_json: JSON.stringify(diff_next)});
             }
-            before_was = patch(inst.clone(before_was), diff);
+            before_was = after_was;
             before = after;
         }
-        out.diffs_redo = diffs;
+        state.steps_redo = steps;
     }
 
     function is_squash_open(time) {
@@ -562,14 +543,20 @@ function make_history(object, prop, options)
         }
         const timeout_ms = options.squash_timeout_ms ?? (options.squash ? Infinity : SQUASH_TIMEOUT_MS);
 
-        // A batch or a drag is taken as it ends: the pause before it ran until it
+        // A step that was open is taken as it closes: the pause before it ran until it
         // began
-        const is_pause_short = ((hold_time ?? time) - squash_time < timeout_ms);
+        const is_pause_short = ((open_time ?? time) - squash_time < timeout_ms);
         if (squash_gesture_index === gesture.index) {
             return gesture.is_pointer_down || is_pause_short;
         }
         return Boolean(options.squash) && is_pause_short;
     }
+}
+
+// One for each state of a history: two are equal only when it is the same state
+function state_uid_next()
+{
+    return ++state_uid_last;
 }
 
 // What tells a row of a list from the others: its `uid`, else its `id`, else

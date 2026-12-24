@@ -43,7 +43,7 @@ const demo_board = {
             return `translate(${box.left}px, ${box.top}px)`;
         },
         pointerdown_box: function (box, event) {
-            this.history.as_one_step_async(() => box_drag(box, event));
+            this.history.as_one_step(() => box_drag(box, event));
         },
     },
     created: function () {

@@ -51,10 +51,6 @@ describe('diff_rows_change', function () {
         const diff_json = diff_rows_change(inst, JSON.stringify(diff), [{name: 'a', left: 5}, {name: 'b'}], v => v.splice(0, 1, {uid: v[0].name}));
         assert.deepStrictEqual(JSON.parse(diff_json), {_t: 'a', 1: [{uid: 'b'}], _1: [{uid: 'c'}, 0, 0]});
     });
-    it('keeps the text of a step that stays the same', function () {
-        const diff_json = '{"0":{"note":["one",0,0],"left":[0,5]},"_t":"a"}';
-        assert.strictEqual(diff_rows_change(inst, diff_json, [{left: 5}], v => v[0].src = 'a.png'), diff_json);
-    });
     it('changes the rows of a list that came in place of null', function () {
         assert.deepStrictEqual(src_set([null, [{name: 'a'}]], [{name: 'a'}]), [null, [{name: 'a', src: 'a.png'}]]);
     });

@@ -17,8 +17,8 @@ A change made at once, in one tick, is one step. A change joins the step before
 it when both hold:
 
 * they belong to one gesture of the user's: a press of the pointer, however long,
-  or, with no press, changes less than a second apart. The focus leaving a field
-  ends the gesture;
+  or, with no press, changes less than a second apart (`squash_timeout_ms`). The
+  focus leaving a field ends the gesture;
 * they touch the same fields.
 
 So a word typed is one step; two clicks on a checkbox, or a word in one field and
@@ -30,7 +30,9 @@ With `squash: true` two changes, one after the other, are one step whenever they
 the same fields, however long the pause between them: a box dragged three times is one
 step, and one undo puts it back where the first drag began. A checkbox ticked and
 unticked leaves no step then. The first change after an undo or a redo is a step of its
-own all the same.
+own all the same. With `squash_timeout_ms` as well, a change that comes later than that
+is a step of its own; the pause before a drag ends at its `disable()`, however long the
+drag.
 
 A drag changes now one field, now another, so hold the history off while it
 lasts: `disable()` at its start, `enable()` at its end. It is one step then,
@@ -45,6 +47,7 @@ it was made. In the very tick of a change call `capture()` first.
 |---|---|
 | `flush` | `pre`, the default: a change is taken as soon as Vue tells of it. `post`: a tick later, once the app's own watchers are done, and what they changed in answer is a part of the same step |
 | `squash` | `true`: two changes, one after the other, are one step when they change the same fields. `false`, the default: only within one gesture. Read at each change, so an app may switch it in the object it gave |
+| `squash_timeout_ms` | The pause, in milliseconds, after which a change no longer joins the step before it. `1000` by default; with `squash: true` there is no limit until one is given. Read at each change too |
 | `before_squash(diff_prev, diff_next)` | Called before a change is tried on the last step, with the [diffs](https://github.com/benjamine/jsondiffpatch/blob/master/docs/deltas.md) of both. They merge when they hold the same fields, so an app can make them alike, for a field that moves along in one of them only: [demos/board.js](../demos/board.js) does so for a drag straight sideways |
 
 ## Properties

@@ -9,8 +9,9 @@ import {computed, effectScope, nextTick, reactive, shallowRef, watch} from 'vue'
 import {create as jsondiffpatch_create} from 'jsondiffpatch';
 
 // With no press held, changes keep one gesture while they come less than
-// this apart: a field typed, a row nudged by keys
-const SQUASH_MS = 1000;
+// this apart: a field typed, a row nudged by keys. `options.squash_timeout_ms`
+// takes its place
+const SQUASH_TIMEOUT_MS = 1000;
 
 // Undo and redo of `object[prop]`, the value: plain JSON data that Vue
 // watches. Every change of it becomes a step by itself.
@@ -81,6 +82,9 @@ function make_history(object, prop, options)
     // closed to merging, and the time of that change
     let squash_gesture_index = null;
     let squash_time = 0;
+
+    // When the change to be taken next began, if it is held off
+    let hold_time = null;
     let is_capturing = false;
 
     const watch_stop = watch(() => object[prop], (options.flush === 'post') ? capture_later : capture, {deep: true});
@@ -144,6 +148,7 @@ function make_history(object, prop, options)
     // Holds the history off until `enable`, which takes what changed meanwhile
     // as one change. The calls nest; an `enable` too many does no harm
     function disable() {
+        hold_time ??= Date.now();
         out.disable_counter++;
     }
 
@@ -270,6 +275,7 @@ function make_history(object, prop, options)
         }
         if (out.is_enabled) {
             capture_force();
+            hold_time = null;
         }
     }
 
@@ -370,13 +376,14 @@ function make_history(object, prop, options)
         if ((squash_gesture_index === null) || (out.undo_length === 0)) {
             return false;
         }
-        if (options.squash) {
-            return true;
+        const timeout_ms = options.squash_timeout_ms ?? (options.squash ? Infinity : SQUASH_TIMEOUT_MS);
+        if (squash_gesture_index === gesture.index) {
+            return gesture.is_pointer_down || (time - squash_time < timeout_ms);
         }
-        if (squash_gesture_index !== gesture.index) {
-            return false;
-        }
-        return gesture.is_pointer_down || (time - squash_time < SQUASH_MS);
+
+        // A drag that holds the history off is taken as it ends: the pause
+        // before it ran until it began
+        return Boolean(options.squash) && ((hold_time ?? time) - squash_time < timeout_ms);
     }
 }
 

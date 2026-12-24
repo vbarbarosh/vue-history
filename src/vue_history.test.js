@@ -450,6 +450,21 @@ describe('vue_history steps', function () {
         change(object.rows[0], 'left', 20);
         assert.strictEqual(history.undo_length, 2);
     });
+    it('takes the longest pause within a gesture from the options', function () {
+        history = vue_history(object, 'rows', {squash_timeout_ms: 3000});
+        change(object.rows[0], 'left', 10);
+        now += 2900;
+        change(object.rows[0], 'left', 20);
+        now += 3000;
+        change(object.rows[0], 'left', 30);
+        assert.strictEqual(history.undo_length, 2);
+    });
+    it('makes a step for each of two presses whatever the timeout', function () {
+        history = vue_history(object, 'rows', {squash_timeout_ms: 3000});
+        press(() => change(object.rows[0], 'left', 60));
+        press(() => change(object.rows[0], 'left', 120));
+        assert.strictEqual(history.undo_length, 2);
+    });
     it('makes a step of its own for the first change after an undo', function () {
         change(object.rows[0], 'left', 10);
         change(object.rows[0], 'is_open', true);
@@ -544,6 +559,68 @@ describe('vue_history squash', function () {
         });
         assert.strictEqual(history.undo_length, 1);
     });
+    it('joins a press that comes before the timeout', function () {
+        options.squash_timeout_ms = 5000;
+        press(() => change(object.rows[0], 'left', 60));
+        now += 4900;
+        press(() => change(object.rows[0], 'left', 120));
+        assert.strictEqual(history.undo_length, 1);
+    });
+    it('makes a step of its own of a press that comes after the timeout', function () {
+        options.squash_timeout_ms = 5000;
+        press(() => change(object.rows[0], 'left', 60));
+        now += 5000;
+        press(() => change(object.rows[0], 'left', 120));
+        assert.strictEqual(history.undo_length, 2);
+    });
+    it('keeps a press longer than the timeout in one step', function () {
+        options.squash_timeout_ms = 5000;
+        press(function () {
+            change(object.rows[0], 'left', 60);
+            now += 9000;
+            change(object.rows[0], 'left', 120);
+        });
+        assert.strictEqual(history.undo_length, 1);
+    });
+    it('counts the pause to the start of a drag, however long the drag', function () {
+        options.squash_timeout_ms = 5000;
+        drag_slowly(60);
+        now += 4900;
+        drag_slowly(120);
+        assert.strictEqual(history.undo_length, 1);
+    });
+    it('counts so when a listener makes a batch of its own', function () {
+        options.squash_timeout_ms = 5000;
+        history.$on('before_capture', () => history.as_one_step(() => {}));
+        drag_slowly(60);
+        now += 4900;
+        drag_slowly(120);
+        assert.strictEqual(history.undo_length, 1);
+    });
+    it('makes a step of its own of a drag that starts after the timeout', function () {
+        options.squash_timeout_ms = 5000;
+        drag_slowly(60);
+        now += 5000;
+        drag_slowly(120);
+        assert.strictEqual(history.undo_length, 2);
+    });
+    it('counts the pause to the change itself when nothing holds it off', function () {
+        options.squash_timeout_ms = 5000;
+        drag_slowly(60);
+        now += 5000;
+        press(() => change(object.rows[0], 'left', 120));
+        assert.strictEqual(history.undo_length, 2);
+    });
+
+    // Nine seconds from the press to the release, the history held off
+    function drag_slowly(left) {
+        press(function () {
+            history.disable();
+            now += 9000;
+            object.rows[0].left = left;
+        });
+        history.enable();
+    }
 });
 
 // A row that follows another moves in one of two changes only: the app makes

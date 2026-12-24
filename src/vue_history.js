@@ -1,6 +1,6 @@
 import diff_arrays from './helpers/diff_arrays.js';
-import diff_items_whole_change from './helpers/diff_items_whole_change.js';
 import diff_objects from './helpers/diff_objects.js';
+import diff_rows_change from './helpers/diff_rows_change.js';
 import diff_squash from './helpers/diff_squash.js';
 import gesture_listen from './helpers/gesture_listen.js';
 import is_diff_fitting from './helpers/is_diff_fitting.js';
@@ -248,17 +248,39 @@ function make_history(object, prop, options)
 
     // The changes `fn(rows)` makes are no step and no part of one: a fact that
     // arrives from outside, as the address of a file uploaded in the
-    // background. The history reads as if the row had always been so: undo and
-    // redo never take the change back. For a value that is a list, and only for
-    // fields no step changes: a row added or removed here would shift the
-    // places the steps hold
+    // background. The history reads as if the rows had always been so: undo and
+    // redo never take the change back. For a value that is a list. The value
+    // itself comes last: when `fn` throws, nothing has changed
     function silent(fn) {
-        const prev_next = inst.clone(prev.value);
-        fn(object[prop]);
-        fn(prev_next);
-        prev.value = prev_next;
-        out.diffs_undo = out.diffs_undo.map(v => diff_items_whole_change(v, fn));
-        out.diffs_redo = out.diffs_redo.map(v => diff_items_whole_change(v, fn));
+        const value_next = inst.clone(prev.value);
+        const diffs_undo = out.diffs_undo.slice();
+        const diffs_redo = out.diffs_redo.slice();
+
+        let rows = inst.clone(prev.value);
+        for (let i = diffs_undo.length - 1; i >= 0; --i) {
+            const diff = JSON.parse(diffs_undo[i]);
+            diffs_undo[i] = diff_rows_change(inst, diffs_undo[i], rows, fn);
+            rows = unpatch(rows, diff);
+        }
+
+        rows = inst.clone(prev.value);
+        for (let i = diffs_redo.length - 1; i >= 0; --i) {
+            rows = patch(rows, JSON.parse(diffs_redo[i]));
+            diffs_redo[i] = diff_rows_change(inst, diffs_redo[i], rows, fn);
+        }
+
+        for (const value of [value_next, object[prop]]) {
+            if (value) { // Null while there is no list
+                fn(value);
+            }
+        }
+
+        prev.value = value_next;
+        if (diffs_undo[diffs_undo.length - 1] === null) {
+            squash_gesture_index = null;
+        }
+        out.diffs_undo = diffs_undo.filter(Boolean);
+        out.diffs_redo = diffs_redo.filter(Boolean);
     }
 
     // Where the history ends: how many steps it has and its last one. A merge

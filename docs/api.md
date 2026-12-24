@@ -122,7 +122,7 @@ Each of them is reactive.
 | `as_one_step(fn)`, `as_one_step_async(fn)` | Runs `fn` and takes what it changed as one change. `as_one_step_async` waits for the promise that `fn` returns, however long. They nest |
 | `as_step_alone_async(fn)` | The same, and no change before or after joins the step: for changes that are not the user's. What the user changes while `fn` runs is in it |
 | `amend_for(fn)` | What `fn` changes joins the last step: a fact found about what was just added, as the length of a file. The steps to redo stay, up to the first that no longer fits: one that goes into a list where `fn` added, removed or moved rows, or into an object that `fn` took away |
-| `silent(fn)` | What `fn(rows)` changes is in no step, and undo never takes it back: a fact from outside, as the address of an uploaded file. Only for a value that is a list, and only for fields of its rows that no step changes: anything else leaves steps that no longer fit. `fn` is called several times: with the value, and with the rows the steps hold |
+| `silent(fn)` | What `fn(rows)` changes is in no step, and undo never takes it back: [a fact from outside](#a-fact-from-outside), as the address of an uploaded file. Only for a value that is a list |
 | `undo_as_one(steps)` | Takes the last `steps` back as one: a single `redo` brings them all back |
 | `value_at(steps)` | A copy of the value as it was `steps` undos ago; `null` when there are fewer. Nothing is undone |
 | `mark()` | `{undo_length, last_diff}`: two marks are equal when nothing changed between them |
@@ -152,6 +152,31 @@ A listener, and with `post` a watcher, runs after an undo and a redo as well. It
 to leave a value alone that is right already: one that sets `size` back to 1 whenever
 `kind` changes would do so after an undo too. When a listener does it, the size that
 was there is lost; when a watcher does, that is a new step.
+
+## A fact from outside
+
+A file is uploaded while the user works on. Its address is no step of theirs: `silent`
+sets it in the value, and in every step that holds the row. A step with nothing left to
+change is gone.
+
+```js
+// The file of the row `uid` is at `src` now
+this.history.silent(function (rows) {
+    for (const row of rows) {
+        if (row.uid === uid) {
+            row.src = src;
+        }
+    }
+});
+```
+
+`fn` is called many times: with the value, and with the rows each step touched, as they
+were before it and after it, most often one alone in a list. So `fn`
+
+* finds its row by its fields, never by its place, and a list may lack it;
+* gives the same row the same each time: a time or a new `uid` is made before the call;
+* changes what follows from the fact as well: left to a watcher, that would be a step;
+* adds, removes and moves no row: the steps would no longer fit, and undo would refuse them.
 
 ## Rows that point at one another
 

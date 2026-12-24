@@ -201,12 +201,12 @@ describe('vue_history undo', function () {
     });
     it('refuses to take a step back from a value it does not know', function () {
         change(object.rows[0], 'left', 10);
-        history.silent(rows_change);
+        history.silent(row_add);
         assert.throws(() => history.undo(), /not as the last step left it/);
     });
     it('keeps the step it could not take back', function () {
         change(object.rows[0], 'left', 10);
-        history.silent(rows_change);
+        history.silent(row_add);
         assert.throws(() => history.undo());
         assert.deepStrictEqual([history.undo_length, history.is_enabled], [1, true]);
     });
@@ -265,11 +265,9 @@ describe('vue_history undo', function () {
         assert.strictEqual(object.doc.date.getTime(), 0);
     });
 
-    // What `silent` must not do: the field is one that a step changes
-    function rows_change(rows) {
-        for (const row of rows) {
-            row.left = 20;
-        }
+    // What `silent` must not do
+    function row_add(rows) {
+        rows.unshift({uid: 'new'});
     }
 
     // A component with v-model: `rows` is its prop, set by an event to the
@@ -1286,6 +1284,12 @@ describe('vue_history silent', function () {
         }
     }
 
+    // Throws at a row that has no place yet
+    function src_set_or_throw(rows) {
+        src_set(rows);
+        assert.ok(rows.every(v => v.left !== 0));
+    }
+
     it('makes no step', function () {
         history.silent(src_set);
         history.capture_force();
@@ -1331,6 +1335,123 @@ describe('vue_history silent', function () {
         history.silent(src_set);
         history.undo();
         assert.deepStrictEqual(json_clone(object.rows), [{uid: 'a'}, {uid: 'file', left: 0, src: 'a.png'}]);
+    });
+    it('is right at each step for rows with neither `uid` nor `id`', function () {
+        object = reactive({rows: ['a1', 'b1', 'c2', 'd2'].map(v => ({name: v[0], page: v[1], src: ''}))});
+        history = vue_history(object, 'rows');
+        for (let i = 0; i < 4; ++i) {
+            object.rows.shift();
+            history.capture_force();
+        }
+        history.undo();
+        history.undo();
+        history.silent(function (rows) {
+            for (const row of rows) {
+                row.src = `${row.name}${row.page}`;
+            }
+        });
+        const srcs = [];
+        for (const step of ['redo', 'redo', 'undo', 'undo', 'undo', 'undo']) {
+            history[step]();
+            srcs.push(object.rows.map(v => v.src).join(' '));
+        }
+        assert.deepStrictEqual(srcs, ['d2', '', 'd2', 'c2 d2', 'b1 c2 d2', 'a1 b1 c2 d2']);
+    });
+    it('is right at each step for a row found with `find`', function () {
+        press(() => change(object.rows[1], 'left', 50));
+        history.silent(function (rows) {
+            const row = rows.find(v => v.uid === 'file');
+            if (row) {
+                row.src = 'a.png';
+            }
+        });
+        history.undo();
+        assert.deepStrictEqual(json_clone(object.rows), [{uid: 'a'}, {uid: 'file', left: 0, src: 'a.png'}]);
+        history.undo();
+        assert.deepStrictEqual(json_clone(object.rows), [{uid: 'a'}]);
+    });
+    it('is right at each step for a row put in place of the one before', function () {
+        press(() => change(object.rows[1], 'left', 50));
+        history.silent(function (rows) {
+            const index = rows.findIndex(v => v.uid === 'file');
+            if (index !== -1) {
+                rows.splice(index, 1, {...rows[index], src: 'a.png'});
+            }
+        });
+        history.undo();
+        assert.deepStrictEqual(json_clone(object.rows), [{uid: 'a'}, {uid: 'file', left: 0, src: 'a.png'}]);
+        history.undo();
+        assert.deepStrictEqual(json_clone(object.rows), [{uid: 'a'}]);
+    });
+    it('is in a list that was not there at first', function () {
+        object = reactive({rows: null});
+        history = vue_history(object, 'rows');
+        object.rows = [{uid: 'file', src: ''}];
+        history.capture_force();
+        history.silent(src_set);
+        history.undo();
+        assert.strictEqual(object.rows, null);
+        history.redo();
+        assert.deepStrictEqual(json_clone(object.rows), [{uid: 'file', src: 'a.png'}]);
+    });
+    it('is in a list that is not there now', function () {
+        object.rows = null;
+        history.capture_force();
+        history.silent(src_set);
+        history.undo();
+        assert.strictEqual(object.rows[1].src, 'a.png');
+    });
+    it('leaves the mark of a step it changes nothing in', function () {
+        object = reactive({rows: [{uid: 'a', note: 'one', left: 0}, {uid: 'file', src: ''}]});
+        history = vue_history(object, 'rows');
+        delete object.rows[0].note;
+        change(object.rows[0], 'left', 10);
+        const mark = history.mark();
+        history.silent(src_set);
+        assert.deepStrictEqual(history.mark(), mark);
+    });
+    it('leaves no step that would change nothing', function () {
+        press(() => change(object.rows[1], 'src', 'mine.png'));
+        history.silent(src_set);
+        assert.strictEqual(history.undo_length, 1);
+        history.undo();
+        assert.deepStrictEqual(json_clone(object.rows), [{uid: 'a'}]);
+    });
+    it('leaves no step to redo that would change nothing', function () {
+        press(() => change(object.rows[1], 'src', 'mine.png'));
+        history.undo();
+        history.silent(src_set);
+        assert.strictEqual(history.redo_length, 0);
+    });
+    it('leaves a press it comes into one step', function () {
+        press(function () {
+            change(object.rows[1], 'left', 10);
+            history.silent(src_set);
+            change(object.rows[1], 'left', 50);
+        });
+        history.undo();
+        assert.deepStrictEqual(json_clone(object.rows), [{uid: 'a'}, {uid: 'file', left: 0, src: 'a.png'}]);
+    });
+    it('makes a step of what comes after it in a press whose step it emptied', function () {
+        change(object.rows[1], 'left', 10);
+        press(function () {
+            change(object.rows[1], 'src', 'mine.png');
+            history.silent(src_set);
+            change(object.rows[1], 'left', 50);
+        });
+        history.undo();
+        assert.strictEqual(object.rows[1].left, 10);
+    });
+    it('changes nothing when `fn` throws at a row as it was', function () {
+        press(() => change(object.rows[1], 'left', 50));
+        assert.throws(() => history.silent(src_set_or_throw));
+        history.capture_force();
+        assert.deepStrictEqual([object.rows[1].src, history.undo_length], ['', 2]);
+    });
+    it('changes nothing when `fn` throws at the value', function () {
+        history.clear();
+        assert.throws(() => history.silent(src_set_or_throw));
+        assert.strictEqual(object.rows[1].src, '');
     });
 });
 

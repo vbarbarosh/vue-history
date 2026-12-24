@@ -8,8 +8,24 @@ The value is plain JSON data. The rows of a list are told apart by their `uid`,
 else by their `id`, else by their place.
 
 ```js
-const history = vue_history(this, 'rows');
+import vue_history from '@vbarbarosh/vue-history';
+
+export default {
+    data: function () {
+        return {rows: [], history: null};
+    },
+    created: function () {
+        this.history = vue_history(this, 'rows');
+    },
+};
 ```
+
+```html
+<button v-on:click="history.undo" v-bind:disabled="history.is_undo_disabled">Undo ({{ history.undo_length }})</button>
+<button v-on:click="history.redo" v-bind:disabled="history.is_redo_disabled">Redo ({{ history.redo_length }})</button>
+```
+
+Change `rows` as before, from any code: each change becomes a step by itself.
 
 ## What one step is
 

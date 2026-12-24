@@ -25,22 +25,11 @@ npm i @vbarbarosh/vue-history
 ```js
 import vue_history from '@vbarbarosh/vue-history';
 
-export default {
-    data: function () {
-        return {rows: [], history: null};
-    },
-    created: function () {
-        this.history = vue_history(this, 'rows');
-    },
-};
+// In `created` of a component: each change of `this.rows` is a step from now on
+const history = vue_history(this, 'rows');
+history.undo();
+history.redo();
 ```
-
-```html
-<button v-on:click="history.undo" v-bind:disabled="history.is_undo_disabled">Undo ({{ history.undo_length }})</button>
-<button v-on:click="history.redo" v-bind:disabled="history.is_redo_disabled">Redo ({{ history.redo_length }})</button>
-```
-
-Change `rows` as before, from any code: each change becomes a step by itself.
 
 ## Documentation
 

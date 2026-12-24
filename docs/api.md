@@ -47,16 +47,48 @@ the same fields, however long the pause between them: a box dragged three times 
 step, and one undo puts it back where the first drag began. A checkbox ticked and
 unticked leaves no step then. The first change after an undo or a redo is a step of its
 own all the same. With `squash_timeout_ms` as well, a change that comes later than that
-is a step of its own; the pause before a drag ends at its `disable()`, however long the
-drag.
-
-A drag changes now one field, now another, so hold the history off while it
-lasts: `disable()` at its start, `enable()` at its end. It is one step then,
-however long.
+is a step of its own; the pause before a drag given to `as_one_step_async` ends as the
+drag begins, however long it lasts.
 
 A change made in the very tick of an `undo`, a `redo` or an `undo_as_one` is taken
 first. So an undo right after a change takes that change back, and right after a
 change there is nothing to redo.
+
+## A drag
+
+A drag is one process, from the press to the release. Give it whole to
+`as_one_step_async`, as a function that returns its promise: the history waits for it,
+and all that changes meanwhile, by the pointer or by the app, is one step. With
+[dd](https://vbarbarosh.github.io/dd/):
+
+```js
+methods: {
+    mousedown_box: function (box, event) {
+        this.history.as_one_step_async(() => box_drag(box, event));
+    },
+},
+```
+
+```js
+// Done once the box is let go
+function box_drag(box, event)
+{
+    const {left, top} = box;
+    return new Promise(function (resolve) {
+        dd({
+            event,
+            update: function (ctx) {
+                box.left = left + ctx.dx;
+                box.top = top + ctx.dy;
+            },
+            end: resolve,
+        });
+    });
+}
+```
+
+So goes all that takes its time and is one act for the user: rows that load one after
+another, a dialog whose fields change the value while it is open.
 
 ## Options
 
@@ -76,8 +108,8 @@ Each of them is reactive.
 | `undo_length`, `redo_length` | How many steps there are to undo and to redo |
 | `is_undo_enabled`, `is_undo_disabled` | Whether `undo` would do anything |
 | `is_redo_enabled`, `is_redo_disabled` | Whether `redo` would do anything |
-| `is_enabled`, `is_disabled` | Whether changes are taken: not between `disable` and `enable` |
-| `has_changes_for_save` | Whether the value, as last taken, differs from `saved_json`. What changed since `disable` counts after `enable` |
+| `is_enabled`, `is_disabled` | Whether changes are taken: not while an `as_one_step_async` runs |
+| `has_changes_for_save` | Whether the value, as last taken, differs from `saved_json`. What changes while an `as_one_step_async` runs counts once it is over |
 | `saved_json` | The value as its last save holds it, in JSON. Set it on a save |
 | `diffs_undo`, `diffs_redo` | The steps, each a diff in JSON, the next one to undo or to redo last |
 
@@ -87,21 +119,28 @@ Each of them is reactive.
 |---|---|
 | `undo()`, `redo()` | Takes the last step back, or brings it back |
 | `clear()` | Empties the history. The value as it is now becomes the start and the saved one: for right after a load |
-| `disable()`, `enable()` | Holds the history off. `enable` takes what changed meanwhile as one change. The calls nest |
-| `as_one_step(fn)`, `as_one_step_async(fn)` | Runs `fn` and takes what it changed as one change |
+| `as_one_step(fn)`, `as_one_step_async(fn)` | Runs `fn` and takes what it changed as one change. `as_one_step_async` waits for the promise that `fn` returns, however long. They nest |
 | `as_step_alone_async(fn)` | The same, and no change before or after joins the step: for changes that are not the user's. What the user changes while `fn` runs is in it |
 | `amend_for(fn)` | What `fn` changes joins the last step: a fact found about what was just added, as the length of a file. The steps to redo stay, up to the first that no longer fits: one that goes into a list where `fn` added, removed or moved rows, or into an object that `fn` took away |
 | `silent(fn)` | What `fn(rows)` changes is in no step, and undo never takes it back: a fact from outside, as the address of an uploaded file. Only for a value that is a list, and only for fields of its rows that no step changes: anything else leaves steps that no longer fit. `fn` is called several times: with the value, and with the rows the steps hold |
 | `undo_as_one(steps)` | Takes the last `steps` back as one: a single `redo` brings them all back |
 | `value_at(steps)` | A copy of the value as it was `steps` undos ago; `null` when there are fewer. Nothing is undone |
 | `mark()` | `{undo_length, last_diff}`: two marks are equal when nothing changed between them |
-| `capture()`, `capture_force()` | Takes a change now, with no wait for Vue. `capture_force` does so even between `disable` and `enable`, and calls no `before_capture` |
+| `capture()`, `capture_force()` | Takes a change now, with no wait for Vue. `capture_force` does so even while an `as_one_step_async` runs, and calls no `before_capture` |
 | `$on('before_capture', fn)`, `$off('before_capture', fn)` | `fn` is called before a change is taken, and at each change while the history is held off. What it changes is a part of that change. It is called again until it leaves the value alone, 10 times at most |
 | `$destroy()` | Watches the value no more. A history lives on when the component that made it is gone; one made for a value that outlives the component is destroyed with it |
 
 `undo` and `redo` put a new copy in `object[prop]`. When what the last step
 changed is not as the step left it, `undo` throws an `AssertionError` and changes
 nothing.
+
+### For authors of libraries
+
+`disable()` holds the history off, and `enable()` takes what changed meanwhile as one
+change. The calls nest. They are what `as_one_step_async` is made of, for the rare case
+that has no function to wait for. Do not use them in an app: an `enable()` that an error
+or an early return skips leaves the history off for good, where `as_one_step_async` ends
+by itself.
 
 ## What answers a change
 

@@ -10,6 +10,7 @@ function gesture_listen()
     if (!is_listening && (typeof window !== 'undefined')) {
         is_listening = true;
         window.addEventListener('pointerdown', pointerdown_window, true);
+        window.addEventListener('pointermove', pointermove_window, true);
         window.addEventListener('pointerup', pointerup_window, true);
         window.addEventListener('pointercancel', pointerup_window, true);
         window.addEventListener('focusout', focusout_window, true);
@@ -21,6 +22,16 @@ function pointerdown_window()
 {
     gesture.index++;
     gesture.is_pointer_down = true;
+}
+
+// The browser's own menu, of a right click or of a select, takes the release of
+// the press that opened it: the next move, with no button held, tells that the
+// press is over
+function pointermove_window(event)
+{
+    if (event.buttons === 0) {
+        gesture.is_pointer_down = false;
+    }
 }
 
 function pointerup_window()

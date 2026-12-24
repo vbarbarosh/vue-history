@@ -48,7 +48,7 @@
         "build:js": "npm run bundle -- --outfile=build/vue-history.js",
         "build:min": "npm run bundle -- --minify --outfile=build/vue-history.min.js",
         "bundle": "esbuild src/vue_history.js --bundle --format=iife --global-name=vue_history --alias:vue=./src/build/vue_global.cjs --footer:js=\"vue_history = vue_history.default;\"",
-        "lint": "npx --yes --allow-git=all github:vbarbarosh/rules#fc5901b2bd8e6667fab04a8fa2e3b7fd7bd2ad6b demos index.html src tests",
+        "lint": "npx --yes --allow-remote=all https://github.com/vbarbarosh/rules/archive/fc5901b2bd8e6667fab04a8fa2e3b7fd7bd2ad6b.tar.gz demos index.html src tests",
         "start": "esbuild --servedir=. --serve=127.0.0.1:8000",
         "test": "npm run test:vue2 && npm run test:vue3",
         "test:page": "npm run test:page:vue2 && npm run test:page:vue3",

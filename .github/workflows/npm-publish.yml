@@ -1,14 +1,15 @@
-# Publishes the package and its page when a release tag is pushed (bin/release
-# makes and pushes the tag).
+# Publishes the package when a release tag is pushed (bin/release makes and
+# pushes the tag).
 #
 # Signs in to npm by Trusted Publishing (OIDC): no token and no secret. The
 # trusted publisher is set in the package's settings on npmjs.com, once the
 # first version is there: GitHub Actions, vbarbarosh/vue-history, workflow
 # npm-publish.yml.
 #
-# GitHub Pages must use "GitHub Actions" as its publishing source.
+# The page has no job here: GitHub Pages takes it from the root of main, at
+# every push. Its publishing source is "Deploy from a branch".
 
-name: npm publish and page
+name: npm publish
 
 on:
   push:
@@ -42,39 +43,8 @@ jobs:
     - name: Check committed dist is up to date with src
       run: diff -r build dist
     # A version that is on npm already, as the first one is, published by hand,
-    # stays as it is, and the run goes on to the page
+    # stays as it is
     - name: Publish the package
       run: |
         package=$(node -p 'const {name, version} = require("./package.json"); `${name}@${version}`')
         test -n "$(npm view "$package" version 2>/dev/null)" || npm publish --access public
-
-  deploy-page:
-
-    needs: publish
-    runs-on: ubuntu-latest
-
-    permissions:
-      contents: read
-      pages: write
-      id-token: write
-
-    concurrency:
-      group: github-pages
-      cancel-in-progress: false
-
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-
-    steps:
-    - uses: actions/checkout@v7
-    - name: Configure GitHub Pages
-      uses: actions/configure-pages@v6
-    # The page runs from the sources: the repository as it is
-    - name: Upload GitHub Pages artifact
-      uses: actions/upload-pages-artifact@v5
-      with:
-        path: .
-    - name: Deploy the page
-      id: deployment
-      uses: actions/deploy-pages@v5

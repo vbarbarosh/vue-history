@@ -52,8 +52,8 @@ git add package.json package-lock.json index.html dist
 git commit -m "release: $version"
 git tag $version
 
-# The pushed tag starts the npm-publish workflow, which runs the checks,
-# publishes the package on npm and puts the page on GitHub Pages
+# The pushed commit puts the page on GitHub Pages. The pushed tag starts the
+# npm-publish workflow, which runs the checks and publishes the package on npm
 git push
 git push --tags
 

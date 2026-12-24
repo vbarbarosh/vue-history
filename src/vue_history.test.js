@@ -421,6 +421,64 @@ describe('vue_history undo_as_one', function () {
         history.undo_as_one(4);
         assert.deepStrictEqual([json_clone(object.rows), history.undo_length], [[{uid: 'a', left: 10}, {uid: 'b', left: 40}], 3]);
     });
+    it('takes back one change alone', function () {
+        history.undo_as_one(1);
+        assert.deepStrictEqual(json_clone(object.rows), [{uid: 'a', left: 10}, {uid: 'b', left: 5}]);
+    });
+    it('takes back all there is', function () {
+        history.undo_as_one(3);
+        assert.deepStrictEqual([json_clone(object.rows), history.undo_length], [[{uid: 'a', left: 0}], 0]);
+    });
+    it('does nothing while the history is held off', function () {
+        history.disable();
+        history.undo_as_one(1);
+        assert.strictEqual(object.rows[1].left, 40);
+    });
+    it('tells the listeners at once', function () {
+        let calls = 0;
+        history.$on('before_capture', () => ++calls);
+        history.undo_as_one(1);
+        assert.strictEqual(calls, 1);
+    });
+});
+
+describe('vue_history clear', function () {
+    beforeEach(function () {
+        object = reactive({doc: {left: 0, top: 0}});
+        history = vue_history(object, 'doc');
+        change(object.doc, 'left', 1);
+        change(object.doc, 'top', 1);
+    });
+
+    it('empties what there is to undo and to redo', function () {
+        history.undo();
+        history.clear();
+        assert.deepStrictEqual([history.undo_length, history.redo_length], [0, 0]);
+    });
+    it('is where undo stops, within one press too', function () {
+        press(function () {
+            change(object.doc, 'left', 2);
+            history.clear();
+            change(object.doc, 'left', 3);
+        });
+        history.undo();
+        assert.strictEqual(object.doc.left, 2);
+    });
+});
+
+describe('vue_history disable', function () {
+    it('holds the history off until as many calls of enable', async function () {
+        object = reactive({doc: {left: 0}});
+        history = vue_history(object, 'doc');
+        history.disable();
+        history.disable();
+        object.doc.left = 1;
+        history.enable();
+        await nextTick();
+        assert.strictEqual(history.undo_length, 0);
+        history.enable();
+        assert.strictEqual(history.undo_length, 1);
+    });
 });
 
 describe('vue_history value_at', function () {
@@ -638,6 +696,33 @@ describe('vue_history steps', function () {
         change(object.rows[0], 'left', 5);
         change(object.rows[0], 'left', '');
         assert.strictEqual(history.undo_length, 1);
+    });
+    it('merges the letters of a word that takes longer than a second', function () {
+        for (const text of ['w', 'wo', 'wor', 'word']) {
+            change(object.rows[0], 'text', text);
+            now += 900;
+        }
+        assert.strictEqual(history.undo_length, 1);
+    });
+    it('makes a step of what comes after a press that took itself back', function () {
+        press(() => change(object.rows[0], 'top', 1));
+        press(function () {
+            change(object.rows[0], 'left', 1);
+            change(object.rows[0], 'left', 0);
+            change(object.rows[0], 'top', 2);
+        });
+        assert.strictEqual(history.undo_length, 2);
+    });
+    it('tells rows apart by their `id` when they have no `uid`', function () {
+        object = reactive({rows: [{id: 1, n: 1}, {id: 2, n: 2}]});
+        history = vue_history(object, 'rows');
+        press(function () {
+            for (let i = 0; i < 2; ++i) {
+                object.rows.push(object.rows.shift());
+                history.capture_force();
+            }
+        });
+        assert.strictEqual(history.undo_length, 2);
     });
 });
 
@@ -1309,6 +1394,27 @@ describe('vue_history amend_for', function () {
         history.undo();
         assert.deepStrictEqual([json_clone(object.rows), history.undo_length], [[{uid: 'a'}, {uid: 'file', length: 2}], 1]);
     });
+    it('changes the value inside a batch too', function () {
+        history.as_one_step(length_set);
+        assert.strictEqual(object.rows[1].length, 279);
+    });
+    it('makes no step when there is none to join', function () {
+        history.clear();
+        length_set();
+        history.capture_force();
+        assert.strictEqual(history.undo_length, 0);
+    });
+    it('is in the value after each of the steps to redo', function () {
+        for (const key of ['left', 'top', 'text']) {
+            change(object.rows[0], key, 7);
+        }
+        history.undo();
+        history.undo();
+        length_set();
+        history.redo();
+        history.redo();
+        assert.deepStrictEqual(json_clone(object.rows), [{uid: 'a', left: 7, top: 7, text: 7}, {uid: 'file', length: 279}]);
+    });
 });
 
 describe('vue_history silent', function () {
@@ -1378,6 +1484,15 @@ describe('vue_history silent', function () {
         history.silent(src_set);
         history.undo();
         assert.deepStrictEqual(json_clone(object.rows), [{uid: 'a'}, {uid: 'file', left: 0, src: 'a.png'}]);
+    });
+    it('is in the row that an undo brings back after a redo', function () {
+        object.rows.pop();
+        history.capture_force();
+        history.undo();
+        history.silent(src_set);
+        history.redo();
+        history.undo();
+        assert.strictEqual(object.rows[1].src, 'a.png');
     });
     it('is right at each step for rows with neither `uid` nor `id`', function () {
         object = reactive({rows: ['a1', 'b1', 'c2', 'd2'].map(v => ({name: v[0], page: v[1], src: ''}))});

@@ -39,6 +39,9 @@ describe('unpatch', function () {
     it('refuses to take away a row that is not the one added', function () {
         assert.throws(() => unpatch([{uid: 'b'}], {_t: 'a', 0: [{uid: 'a'}]}), /not as the last step left it/);
     });
+    it('refuses a moved row that is not there', function () {
+        assert.throws(() => unpatch([{uid: 'a'}], {_t: 'a', _0: ['', 3, 3]}), {name: 'AssertionError'});
+    });
 });
 
 // The same numbers in each run

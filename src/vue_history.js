@@ -18,7 +18,8 @@ const SQUASH_MS = 1000;
 // A change merges into the step before it only within one gesture of the
 // user's (gesture_listen), and only when both touch the same fields: two
 // drags, two clicks on a checkbox, a field typed and then a drag are steps
-// of their own.
+// of their own. With `options.squash` the same fields are enough: the drags of
+// one box, one after another, are one step.
 function vue_history(object, prop, options = {})
 {
     // A scope of its own: the value may outlive the component that asked for
@@ -76,8 +77,8 @@ function make_history(object, prop, options)
         value_at,
     });
 
-    // The gesture the last step was made in, null once the step is closed to
-    // merging, and when the step last changed
+    // The gesture of the last change in the last step, null once the step is
+    // closed to merging, and the time of that change
     let squash_gesture_index = null;
     let squash_time = 0;
     let is_capturing = false;
@@ -301,6 +302,7 @@ function make_history(object, prop, options)
                 return;
             case 'squash':
                 step_replace(last.value);
+                squash_gesture_index = gesture.index;
                 squash_time = time;
                 return;
             }
@@ -365,7 +367,13 @@ function make_history(object, prop, options)
     }
 
     function is_squash_open(time) {
-        if ((squash_gesture_index !== gesture.index) || (out.undo_length === 0)) {
+        if ((squash_gesture_index === null) || (out.undo_length === 0)) {
+            return false;
+        }
+        if (options.squash) {
+            return true;
+        }
+        if (squash_gesture_index !== gesture.index) {
             return false;
         }
         return gesture.is_pointer_down || (time - squash_time < SQUASH_MS);

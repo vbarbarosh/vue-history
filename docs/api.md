@@ -26,6 +26,12 @@ a word in the next, are two. Fields changed and changed back in one gesture leav
 no step. Rows added, removed or moved never join. Any change empties the redo
 stack.
 
+With `squash: true` two changes, one after the other, are one step whenever they change
+the same fields, however long the pause between them: a box dragged three times is one
+step, and one undo puts it back where the first drag began. A checkbox ticked and
+unticked leaves no step then. The first change after an undo or a redo is a step of its
+own all the same.
+
 A drag changes now one field, now another, so hold the history off while it
 lasts: `disable()` at its start, `enable()` at its end. It is one step then,
 however long.
@@ -38,7 +44,8 @@ it was made. In the very tick of a change call `capture()` first.
 | Option | |
 |---|---|
 | `flush` | `pre`, the default: a change is taken as soon as Vue tells of it. `post`: a tick later, once the app's own watchers are done, and what they changed in answer is a part of the same step |
-| `before_squash(diff_prev, diff_next)` | Called before a change is tried on the last step, with the [diffs](https://github.com/benjamine/jsondiffpatch/blob/master/docs/deltas.md) of both. They merge when they hold the same fields, so an app can make them alike, for a field that moves along in one of them only |
+| `squash` | `true`: two changes, one after the other, are one step when they change the same fields. `false`, the default: only within one gesture. Read at each change, so an app may switch it in the object it gave |
+| `before_squash(diff_prev, diff_next)` | Called before a change is tried on the last step, with the [diffs](https://github.com/benjamine/jsondiffpatch/blob/master/docs/deltas.md) of both. They merge when they hold the same fields, so an app can make them alike, for a field that moves along in one of them only: [demos/board.js](../demos/board.js) does so for a drag straight sideways |
 
 ## Properties
 

@@ -50,7 +50,7 @@ describe(`index.html on Vue ${process.env.VUE}`, function () {
         return inputs.evaluateAll(v => v.map(vv => vv.value).join());
     }
 
-    async function drag(uid, left) {
+    async function drag(uid, left, top = 3) {
         const locator = page.locator('#board .demo-box', {hasText: uid});
         await locator.scrollIntoViewIfNeeded();
         const box = await locator.boundingBox();
@@ -59,10 +59,10 @@ describe(`index.html on Vue ${process.env.VUE}`, function () {
 
         // As a hand does it: some moves go sideways only, and it rests midway
         for (const [x, y] of [[1, 0], [3, 0], [6, 1], [10, 1], [15, 1], [20, 3], [26, 3]]) {
-            await page.mouse.move(box.x + 10 + x, box.y + 10 + y);
+            await page.mouse.move(box.x + 10 + x, box.y + 10 + Math.min(y, top));
         }
         await page.waitForTimeout(1100);
-        await page.mouse.move(box.x + 10 + left, box.y + 13, {steps: 4});
+        await page.mouse.move(box.x + 10 + left, box.y + 10 + top, {steps: 4});
         await page.mouse.up();
     }
 
@@ -91,6 +91,24 @@ describe(`index.html on Vue ${process.env.VUE}`, function () {
     it('makes a step of each of two drags of one box', async function () {
         await drag('A', 40);
         await drag('A', 30);
+        assert.strictEqual(await counts_read('board'), 'Undo (2) Redo (0)');
+    });
+    it('makes one step of the drags of one box with squash on', async function () {
+        await page.locator('#board input[type=checkbox]').check();
+        await drag('A', 40);
+        await drag('A', 30);
+        assert.strictEqual(await counts_read('board'), 'Undo (1) Redo (0)');
+    });
+    it('joins a drag straight sideways to a drag aslant with squash on', async function () {
+        await page.locator('#board input[type=checkbox]').check();
+        await drag('A', 40);
+        await drag('A', 30, 0);
+        assert.strictEqual(await counts_read('board'), 'Undo (1) Redo (0)');
+    });
+    it('makes a step for each box dragged with squash on', async function () {
+        await page.locator('#board input[type=checkbox]').check();
+        await drag('A', 40);
+        await drag('B', 30);
         assert.strictEqual(await counts_read('board'), 'Undo (2) Redo (0)');
     });
     it('puts the box back with Undo', async function () {

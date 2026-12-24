@@ -472,6 +472,80 @@ describe('vue_history steps', function () {
     });
 });
 
+// `squash: true`: a change of the same fields merges into the step before it
+// whatever the gesture
+describe('vue_history squash', function () {
+    let options;
+
+    beforeEach(function () {
+        object = reactive({rows: [{uid: 'a', left: 0, top: 0, is_open: false}]});
+        options = {squash: true};
+        history = vue_history(object, 'rows', options);
+    });
+
+    it('merges the changes of two presses, however long the pause', function () {
+        press(() => change(object.rows[0], 'left', 60));
+        now += 3600000;
+        press(() => change(object.rows[0], 'left', 120));
+        assert.strictEqual(history.undo_length, 1);
+    });
+    it('takes them back with one undo', function () {
+        press(() => change(object.rows[0], 'left', 60));
+        press(() => change(object.rows[0], 'left', 120));
+        history.undo();
+        assert.strictEqual(object.rows[0].left, 0);
+    });
+    it('keeps the changes of two fields apart', function () {
+        press(() => change(object.rows[0], 'left', 60));
+        press(() => change(object.rows[0], 'top', 60));
+        assert.strictEqual(history.undo_length, 2);
+    });
+    it('leaves no step of two presses that cancel out', function () {
+        press(() => change(object.rows[0], 'is_open', true));
+        press(() => change(object.rows[0], 'is_open', false));
+        assert.strictEqual(history.undo_length, 0);
+    });
+    it('makes a step of its own for the first change after an undo', function () {
+        change(object.rows[0], 'left', 10);
+        change(object.rows[0], 'is_open', true);
+        history.undo();
+        change(object.rows[0], 'left', 30);
+        history.undo();
+        assert.strictEqual(object.rows[0].left, 10);
+    });
+    it('makes a step of its own for the first change after a redo', function () {
+        change(object.rows[0], 'left', 10);
+        history.undo();
+        history.redo();
+        change(object.rows[0], 'left', 30);
+        history.undo();
+        assert.strictEqual(object.rows[0].left, 10);
+    });
+    it('joins nothing to a step made alone', async function () {
+        change(object.rows[0], 'left', 10);
+        await history.as_step_alone_async(async function () {
+            object.rows[0].left = 20;
+        });
+        change(object.rows[0], 'left', 30);
+        assert.strictEqual(history.undo_length, 3);
+    });
+    it('makes a step of each press again once the app turns it off', function () {
+        press(() => change(object.rows[0], 'left', 60));
+        options.squash = false;
+        press(() => change(object.rows[0], 'left', 120));
+        assert.strictEqual(history.undo_length, 2);
+    });
+    it('keeps the press it is turned off in one step', function () {
+        press(() => change(object.rows[0], 'left', 60));
+        press(function () {
+            change(object.rows[0], 'left', 120);
+            options.squash = false;
+            change(object.rows[0], 'left', 130);
+        });
+        assert.strictEqual(history.undo_length, 1);
+    });
+});
+
 // A row that follows another moves in one of two changes only: the app makes
 // the two diffs alike, so that they merge
 describe('vue_history before_squash', function () {

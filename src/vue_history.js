@@ -38,7 +38,9 @@ function vue_history(object, prop, options = {})
 
 function make_history(object, prop, options)
 {
-    const inst = jsondiffpatch_create({objectHash: key_from_row});
+    // Texts are kept whole: jsondiffpatch compares long ones by letters as soon
+    // as the app itself does so once, for the two share one setting
+    const inst = jsondiffpatch_create({objectHash: key_from_row, textDiff: {minLength: Infinity}});
     inst.processor.pipes.diff.replace('arrays', diff_arrays);
     inst.processor.pipes.diff.replace('objects', diff_objects);
     const gesture = gesture_listen();

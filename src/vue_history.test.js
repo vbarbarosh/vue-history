@@ -2,6 +2,7 @@ import assert from 'assert';
 import vue_history from './vue_history.js';
 
 import {computed, effectScope, nextTick, reactive, watch} from 'vue';
+import {diff as diff_texts} from 'jsondiffpatch/with-text-diffs';
 
 const date_now = Date.now;
 
@@ -255,6 +256,15 @@ describe('vue_history undo', function () {
         change(object.rows[3], 'left', 10);
         history.silent(v => v.pop());
         assert.throws(() => history.undo(), {name: 'AssertionError'});
+    });
+    it('takes back a change of a long text when the app compares texts by letters', function () {
+        const text = 'x'.repeat(60);
+        diff_texts(text, `${text}!`);
+        object = reactive({doc: {text}});
+        history = vue_history(object, 'doc');
+        change(object.doc, 'text', `${text} more`);
+        history.undo();
+        assert.strictEqual(object.doc.text, text);
     });
     it('keeps a date it has nothing to do with', function () {
         const date = new Date(0);

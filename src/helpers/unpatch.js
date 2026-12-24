@@ -28,7 +28,8 @@ function unpatch_value(b, diff)
     case 2: // [old, new]
         assert_same_json(b, diff[1]);
         return diff[0];
-    default: // [old, 0, 0], there is nothing in `b` to check
+    default: // [old, 0, 0], there is nothing now
+        assert_fits(b === undefined);
         return diff[0];
     }
 }
@@ -36,11 +37,12 @@ function unpatch_value(b, diff)
 function unpatch_object(b, diff)
 {
     for (const key of Object.keys(diff)) {
+        const value = unpatch(b[key], diff[key]);
         if (is_added(diff[key])) {
             delete b[key];
         }
         else {
-            b[key] = unpatch(b[key], diff[key]);
+            b[key] = value;
         }
     }
     return b;

@@ -27,6 +27,12 @@ describe('unpatch', function () {
     it('names that refusal an AssertionError', function () {
         assert.throws(() => unpatch({a: 3}, {a: [1, 2]}), {name: 'AssertionError'});
     });
+    it('refuses to take away a field that is not as it was added', function () {
+        assert.throws(() => unpatch({a: 1, b: 3}, {b: [2]}), /not as the last step left it/);
+    });
+    it('refuses to bring back a field over one that is there again', function () {
+        assert.throws(() => unpatch({a: 1, b: 7}, {b: [2, 0, 0]}), /not as the last step left it/);
+    });
     it('refuses to take away a row that is not the one added', function () {
         assert.throws(() => unpatch([{uid: 'b'}], {_t: 'a', 0: [{uid: 'a'}]}), /not as the last step left it/);
     });

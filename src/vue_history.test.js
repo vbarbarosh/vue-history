@@ -744,6 +744,17 @@ describe('vue_history flush', function () {
         });
     }
 
+    function name_only() {
+        return object.doc.columns = ['name'];
+    }
+
+    // As long as the watchers answer one another
+    async function ticks() {
+        for (let i = 0; i < 6; ++i) {
+            await nextTick();
+        }
+    }
+
     it('takes what the watchers change as a part of the step when it is post', async function () {
         history = vue_history(object, 'doc', {flush: 'post'});
         watch_columns();
@@ -760,6 +771,82 @@ describe('vue_history flush', function () {
         await nextTick();
         await nextTick();
         assert.strictEqual(history.undo_length, 1);
+    });
+    // Each takes the change at once, before the watchers have answered it
+    const takes = {
+        'a batch': function () {
+            history.as_one_step(name_only);
+        },
+        'an async batch': function () {
+            return history.as_one_step_async(async () => name_only());
+        },
+        'a `capture`': function () {
+            name_only();
+            history.capture();
+        },
+        'a `capture_force`': function () {
+            name_only();
+            history.capture_force();
+        },
+        'an `amend_for`': async function () {
+            object.doc.page = 2;
+            await ticks();
+            history.amend_for(name_only);
+        },
+    };
+    for (const name of Object.keys(takes)) {
+        it(`takes what the watchers answer to ${name} as a part of the step`, async function () {
+            const doc = json_clone(object.doc);
+            history = vue_history(object, 'doc', {flush: 'post'});
+            watch_columns();
+            await takes[name]();
+            await ticks();
+            assert.deepStrictEqual([json_clone(object.doc.filters), history.undo_length], [[], 1]);
+            history.undo();
+            await ticks();
+            assert.deepStrictEqual([json_clone(object.doc), history.undo_length], [doc, 0]);
+        });
+        it(`takes what a watcher answers to a listener, and a listener to a watcher, as a part of ${name}`, async function () {
+            object = reactive({doc: {columns: ['age', 'name'], filters: ['age'], page: 3, width: 2, count: 1}});
+            history = vue_history(object, 'doc', {flush: 'post'});
+            history.$on('before_capture', function () {
+                object.doc.width = object.doc.columns.length;
+                object.doc.count = object.doc.filters.length;
+            });
+            watch(() => object.doc.width, () => object.doc.filters = object.doc.filters.slice(0, object.doc.width - 1));
+            await takes[name]();
+            await ticks();
+            assert.deepStrictEqual([object.doc.filters.length, object.doc.count, history.undo_length], [0, 0, 1]);
+        });
+    }
+    it('makes a step of a change that comes after a batch', async function () {
+        history = vue_history(object, 'doc', {flush: 'post'});
+        history.as_one_step(() => object.doc.page = 1);
+        await ticks();
+        name_only();
+        await ticks();
+        assert.strictEqual(history.undo_length, 2);
+    });
+    it('makes no step of what the watchers answer to a load', async function () {
+        history = vue_history(object, 'doc', {flush: 'post'});
+        watch_columns();
+        name_only();
+        history.clear();
+        await ticks();
+        assert.deepStrictEqual([json_clone(object.doc.filters), history.undo_length], [[], 0]);
+    });
+    it('makes a step of a change right after a batch that is answered already', async function () {
+        history = vue_history(object, 'doc', {flush: 'post'});
+        watch_columns();
+        history.disable();
+        object.doc.page = 1;
+        await ticks();
+        history.enable();
+        name_only();
+        await ticks();
+        history.undo();
+        await ticks();
+        assert.deepStrictEqual([json_clone(object.doc), history.undo_length], [{columns: ['age', 'name'], filters: ['age'], page: 1}, 1]);
     });
     it('brings the row and what went with it back with one undo', async function () {
         history = vue_history(object, 'doc', {flush: 'post'});

@@ -62,7 +62,7 @@ change there is nothing to redo.
 
 | Option | |
 |---|---|
-| `flush` | `pre`, the default: a change is taken as soon as Vue tells of it. `post`: a tick later, once the app's own watchers are done, and what they changed in answer is a part of the same step |
+| `flush` | `pre`, the default: a change is taken as soon as Vue tells of it. `post`: a tick later, once the app's own watchers are done, and what they changed in answer is a part of the same step. A batch, a `capture`, an `amend_for` and a `clear` are taken at once, and the answers to them join a tick later |
 | `squash` | `true`: two changes, one after the other, are one step when they change the same fields. `false`, the default: only within one gesture. Read at each change, so an app may switch it in the object it gave |
 | `squash_timeout_ms` | The pause, in milliseconds, after which a change no longer joins the step before it. `1000` by default; with `squash: true` there is no limit until one is given. Read at each change too |
 | `before_squash(diff_prev, diff_next)` | Called before a change is tried on the last step, with the [diffs](https://github.com/benjamine/jsondiffpatch/blob/master/docs/deltas.md) of both. They merge when they hold the same fields, so an app can make them alike, for a field that moves along in one of them only: [demos/board.js](../demos/board.js) does so for a drag straight sideways |

@@ -95,6 +95,10 @@ function make_history(object, prop, options)
     // The value as the listeners left it
     let answered = null;
 
+    // With `post`, a change that was taken before the app's own watchers have
+    // answered it: {is_told}, whether Vue has told of a change since
+    let unanswered = null;
+
     // The value an undo or a redo has replaced, while the new one is on its way:
     // with v-model it comes a tick later
     let replaced = null;
@@ -160,6 +164,7 @@ function make_history(object, prop, options)
         out.saved_json = JSON.stringify(object[prop]);
         prev.value = inst.clone(object[prop]);
         squash_gesture_index = null;
+        answers_await();
     }
 
     // Holds the history off until `enable`, which takes what changed meanwhile
@@ -306,7 +311,44 @@ function make_history(object, prop, options)
 
     // Once the app's own watchers are done, however late Vue woke them
     function capture_later() {
-        nextTick(capture_told);
+        if (unanswered) {
+            unanswered.is_told = true;
+        }
+        nextTick(capture_answered);
+    }
+
+    // What the watchers changed in answer to a change already taken is a part of
+    // its step
+    function capture_answered() {
+        // It was taken after Vue told: what answers it Vue tells next
+        if (unanswered && !unanswered.is_told) {
+            return;
+        }
+        const is_answer = (unanswered !== null) && out.is_enabled && Boolean(diff_untold());
+        unanswered = null;
+        if (is_answer) {
+            listeners_ask();
+            step_amend();
+        }
+        else {
+            capture_told();
+        }
+    }
+
+    // A change was taken: with `post`, the watchers' answers are still to come. Vue
+    // tells of a change of this very tick before `nextTick` comes; when it tells of
+    // none, the change is an older one, answered already
+    function answers_await() {
+        if (options.flush !== 'post') {
+            return;
+        }
+        const awaited = {is_told: false};
+        unanswered = awaited;
+        nextTick(function () {
+            if ((unanswered === awaited) && !awaited.is_told) {
+                unanswered = null;
+            }
+        });
     }
 
     // Asks the listeners until they leave the value alone: one may answer what
@@ -341,6 +383,7 @@ function make_history(object, prop, options)
             out.diffs_redo = [];
             step_add(diff);
             prev.value = inst.clone(object[prop]);
+            answers_await();
         }
     }
 
@@ -395,6 +438,7 @@ function make_history(object, prop, options)
         const before = value_at(1);
         redo_rebase();
         prev.value = inst.clone(object[prop]);
+        answers_await();
         if (!has_step) {
             return;
         }

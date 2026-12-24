@@ -172,14 +172,27 @@ describe('vue_history undo', function () {
         history.undo();
         assert.strictEqual(object.rows[0].left, 10);
     });
+    it('takes back a change made in the same tick', function () {
+        press(() => change(object.rows[0], 'left', 10));
+        window.dispatchEvent(new Event('pointerdown'));
+        object.rows[0].left = 20;
+        history.undo();
+        assert.deepStrictEqual([object.rows[0].left, history.undo_length, history.redo_length], [10, 1, 1]);
+    });
+    it('takes back a change of another row made in the same tick, and no other', function () {
+        change(object.rows[0], 'left', 10);
+        object.rows[1].left = 20;
+        history.undo();
+        assert.deepStrictEqual(object.rows.map(v => v.left), [10, 0, 0, 0]);
+    });
     it('refuses to take a step back from a value it does not know', function () {
         change(object.rows[0], 'left', 10);
-        object.rows[0].left = 20;
+        history.silent(rows_change);
         assert.throws(() => history.undo(), /not as the last step left it/);
     });
     it('keeps the step it could not take back', function () {
         change(object.rows[0], 'left', 10);
-        object.rows[0].left = 20;
+        history.silent(rows_change);
         assert.throws(() => history.undo());
         assert.deepStrictEqual([history.undo_length, history.is_enabled], [1, true]);
     });
@@ -195,9 +208,38 @@ describe('vue_history undo', function () {
         await nextTick();
         assert.deepStrictEqual([object.rows[0].left, history.undo_length, history.redo_length], [0, 0, 2]);
     });
+    it('goes back two steps in one tick when the new value comes a tick later', async function () {
+        make_v_model_child();
+        for (const key of ['left', 'top']) {
+            press(() => change(object.rows[0], key, 10));
+            await nextTick();
+        }
+        history.undo();
+        history.undo();
+        await nextTick();
+        assert.deepStrictEqual([json_clone(object.rows), history.undo_length, history.redo_length], [[{uid: 'a', left: 0, top: 0}], 0, 2]);
+    });
+    it('takes a change after a parent that kept the old value', async function () {
+        const rows = [{uid: 'a', left: 0}];
+        const props = reactive({rows});
+        object = {
+            get rows() {
+                return props.rows;
+            },
+            set rows(next) {
+                // The parent does not take it
+            },
+        };
+        history = vue_history(object, 'rows');
+        change(object.rows[0], 'left', 10);
+        history.undo();
+        await nextTick();
+        change(object.rows[0], 'left', 20);
+        assert.strictEqual(history.undo_length, 1);
+    });
     it('names a row that is gone an AssertionError too', function () {
         change(object.rows[3], 'left', 10);
-        object.rows.pop();
+        history.silent(v => v.pop());
         assert.throws(() => history.undo(), {name: 'AssertionError'});
     });
     it('keeps a date it has nothing to do with', function () {
@@ -209,10 +251,17 @@ describe('vue_history undo', function () {
         assert.strictEqual(object.doc.date.getTime(), 0);
     });
 
+    // What `silent` must not do: the field is one that a step changes
+    function rows_change(rows) {
+        for (const row of rows) {
+            row.left = 20;
+        }
+    }
+
     // A component with v-model: `rows` is its prop, set by an event to the
     // parent, which hands the new value down when it renders
     function make_v_model_child() {
-        const parent = reactive({rows: [{uid: 'a', left: 0}]});
+        const parent = reactive({rows: [{uid: 'a', left: 0, top: 0}]});
         const props = reactive({value: parent.rows});
         watch(() => parent.rows, v => props.value = v);
         object = {
@@ -275,6 +324,13 @@ describe('vue_history redo', function () {
         history.redo();
         assert.deepStrictEqual(json_clone(object.doc), {title: 'one'});
     });
+    it('does nothing after a change made in the same tick', function () {
+        change(object.doc, 'title', 'two');
+        history.undo();
+        object.doc.title = 'three';
+        history.redo();
+        assert.deepStrictEqual([object.doc.title, history.redo_length], ['three', 0]);
+    });
     it('does nothing with no step to bring back', function () {
         change(object.doc, 'title', 'two');
         history.redo();
@@ -310,6 +366,11 @@ describe('vue_history undo_as_one', function () {
         history.redo();
         history.undo();
         assert.deepStrictEqual(json_clone(object.rows), [{uid: 'a', left: 10}]);
+    });
+    it('counts a change made in the same tick as the last one', function () {
+        object.rows[0].left = 50;
+        history.undo_as_one(2);
+        assert.deepStrictEqual(json_clone(object.rows), [{uid: 'a', left: 10}, {uid: 'b', left: 5}]);
     });
     it('changes nothing past the undo stack', function () {
         history.undo_as_one(4);

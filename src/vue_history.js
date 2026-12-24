@@ -87,6 +87,10 @@ function make_history(object, prop, options)
     let hold_time = null;
     let is_capturing = false;
 
+    // The value an undo or a redo has replaced, while the new one is on its way:
+    // with v-model it comes a tick later
+    let replaced = null;
+
     const watch_stop = watch(() => object[prop], (options.flush === 'post') ? capture_later : capture, {deep: true});
     return out;
 
@@ -105,13 +109,17 @@ function make_history(object, prop, options)
         watch_stop();
     }
 
+    // An undo takes back a change made in this very tick, and after such a change
+    // there is nothing to redo, though Vue has not told of it yet
     function undo() {
+        capture_untold();
         if (out.is_undo_enabled) {
             step_move(out.diffs_undo, out.diffs_redo, unpatch);
         }
     }
 
     function redo() {
+        capture_untold();
         if (out.is_redo_enabled) {
             step_move(out.diffs_redo, out.diffs_undo, patch);
         }
@@ -120,11 +128,12 @@ function make_history(object, prop, options)
     // Takes back the last `steps` changes as one: a single redo brings them
     // all back, as a single undo then takes them back
     function undo_as_one(steps) {
+        capture_untold();
         if (out.is_disabled || (steps < 1) || (steps > out.undo_length)) {
             return;
         }
         const next = value_at(steps);
-        const diff_json = JSON.stringify(inst.diff(next, object[prop]));
+        const diff_json = JSON.stringify(inst.diff(next, prev.value));
         value_set(next);
         out.diffs_undo.splice(-steps, steps);
 
@@ -251,7 +260,7 @@ function make_history(object, prop, options)
         if (steps > out.undo_length) {
             return null;
         }
-        let value = inst.clone(object[prop]);
+        let value = inst.clone((steps > 0) ? prev.value : object[prop]);
         for (let i = 1; i <= steps; ++i) {
             value = unpatch(value, JSON.parse(out.diffs_undo[out.undo_length - i]));
         }
@@ -286,12 +295,25 @@ function make_history(object, prop, options)
 
     // Takes what changed since the last step, now, held off or not
     function capture_force() {
-        const diff = inst.diff(prev.value, object[prop]);
+        const diff = diff_untold();
         if (diff) {
             out.diffs_redo = [];
             step_add(diff);
             prev.value = inst.clone(object[prop]);
         }
+    }
+
+    function capture_untold() {
+        if (diff_untold()) {
+            capture();
+        }
+    }
+
+    // What changed since the last step. A replaced value that still stands there
+    // is no change
+    function diff_untold() {
+        const is_replaced = (replaced !== null) && (replaced.value === object[prop]);
+        return is_replaced ? undefined : inst.diff(prev.value, object[prop]);
     }
 
     function step_add(diff) {
@@ -332,7 +354,7 @@ function make_history(object, prop, options)
     // makes reactive whole: a field put back on the live value would not be
     function step_move(src, dest, apply) {
         const diff_json = src[src.length - 1];
-        value_set(apply(inst.clone(object[prop]), JSON.parse(diff_json)));
+        value_set(apply(inst.clone(prev.value), JSON.parse(diff_json)));
         src.pop();
         dest.push(diff_json);
         capture_answers();
@@ -350,7 +372,12 @@ function make_history(object, prop, options)
     function capture_answers() {
         if (!inst.diff(prev.value, object[prop])) {
             capture();
+            return;
         }
+        replaced = {value: object[prop]};
+        nextTick(function () {
+            replaced = null;
+        });
     }
 
     // The steps to redo, made again over a value that `amend_for` changed: a

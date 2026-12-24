@@ -54,8 +54,9 @@ A drag changes now one field, now another, so hold the history off while it
 lasts: `disable()` at its start, `enable()` at its end. It is one step then,
 however long.
 
-`undo` and `redo` know of a change once Vue has told of it, which is a tick after
-it was made. In the very tick of a change call `capture()` first.
+A change made in the very tick of an `undo`, a `redo` or an `undo_as_one` is taken
+first. So an undo right after a change takes that change back, and right after a
+change there is nothing to redo.
 
 ## Options
 

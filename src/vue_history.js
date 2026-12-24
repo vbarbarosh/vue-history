@@ -496,8 +496,16 @@ function make_history(object, prop, options)
     }
 
     function value_set(next) {
+        const {value} = prev;
         prev.value = inst.clone(next);
-        object[prop] = next;
+        try {
+            object[prop] = next;
+        }
+        catch (error) {
+            // A setter of the app's that refused: the value is what it was
+            prev.value = value;
+            throw error;
+        }
         squash_gesture_index = null;
     }
 

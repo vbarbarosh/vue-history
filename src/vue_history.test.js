@@ -200,6 +200,29 @@ describe('vue_history undo', function () {
         history.undo();
         assert.deepStrictEqual(object.rows.map(v => v.left), [10, 0, 0, 0]);
     });
+    it('changes nothing when the app refuses the value', function () {
+        const inner = reactive({doc: {title: 'one'}});
+        let is_refused = false;
+        object = {
+            get doc() {
+                return inner.doc;
+            },
+            set doc(next) {
+                assert.ok(!is_refused, 'refused');
+                inner.doc = next;
+            },
+        };
+        history = vue_history(object, 'doc');
+        press(() => change(object.doc, 'title', 'two'));
+        is_refused = true;
+        assert.throws(() => history.undo(), /refused/);
+        is_refused = false;
+        now += 2000;
+        history.capture();
+        assert.deepStrictEqual([inner.doc.title, history.undo_length, history.redo_length], ['two', 1, 0]);
+        history.undo();
+        assert.strictEqual(inner.doc.title, 'one');
+    });
     it('refuses to take a step back from a value it does not know', function () {
         change(object.rows[0], 'left', 10);
         history.silent(row_add);

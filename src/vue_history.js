@@ -1,3 +1,4 @@
+import diff_arrays from './helpers/diff_arrays.js';
 import diff_items_whole_change from './helpers/diff_items_whole_change.js';
 import diff_objects from './helpers/diff_objects.js';
 import diff_squash from './helpers/diff_squash.js';
@@ -38,6 +39,7 @@ function vue_history(object, prop, options = {})
 function make_history(object, prop, options)
 {
     const inst = jsondiffpatch_create({objectHash: key_from_row});
+    inst.processor.pipes.diff.replace('arrays', diff_arrays);
     inst.processor.pipes.diff.replace('objects', diff_objects);
     const gesture = gesture_listen();
     const listeners_by_event = {before_capture: new Set()};

@@ -492,6 +492,26 @@ describe('vue_history steps', function () {
         change(object, 'title', 'he');
         assert.strictEqual(history.undo_length, 1);
     });
+    it('merges the moves of a point kept as a list of two numbers', function () {
+        object = reactive({rows: [{uid: 'a', at: [10, 15]}]});
+        history = vue_history(object, 'rows');
+        press(function () {
+            for (const at of [[15, 20], [20, 25], [25, 30]]) {
+                change(object.rows[0], 'at', at);
+            }
+        });
+        assert.strictEqual(history.undo_length, 1);
+    });
+    it('merges the letters typed into the key of a row', function () {
+        object = reactive({rows: [{id: '', n: 1}, {id: 'b', n: 2}]});
+        history = vue_history(object, 'rows');
+        for (const id of ['a', 'ab', 'abc']) {
+            change(object.rows[0], 'id', id);
+        }
+        assert.strictEqual(history.undo_length, 1);
+        history.undo();
+        assert.deepStrictEqual(json_clone(object.rows), [{id: '', n: 1}, {id: 'b', n: 2}]);
+    });
     it('merges the letters typed into a list of texts', function () {
         make_tags();
         assert.strictEqual(history.undo_length, 1);

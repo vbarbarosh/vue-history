@@ -90,7 +90,7 @@ Each of them is reactive.
 | `disable()`, `enable()` | Holds the history off. `enable` takes what changed meanwhile as one change. The calls nest |
 | `as_one_step(fn)`, `as_one_step_async(fn)` | Runs `fn` and takes what it changed as one change |
 | `as_step_alone_async(fn)` | The same, and no change before or after joins the step: for changes that are not the user's. What the user changes while `fn` runs is in it |
-| `amend_for(fn)` | What `fn` changes joins the last step: a fact found about what was just added, as the length of a file |
+| `amend_for(fn)` | What `fn` changes joins the last step: a fact found about what was just added, as the length of a file. The steps to redo stay, up to the first that no longer fits: one that goes into a list where `fn` added, removed or moved rows, or into an object that `fn` took away |
 | `silent(fn)` | What `fn(rows)` changes is in no step, and undo never takes it back: a fact from outside, as the address of an uploaded file. Only for a value that is a list, and only for fields of its rows that no step changes: anything else leaves steps that no longer fit. `fn` is called several times: with the value, and with the rows the steps hold |
 | `undo_as_one(steps)` | Takes the last `steps` back as one: a single `redo` brings them all back |
 | `value_at(steps)` | A copy of the value as it was `steps` undos ago; `null` when there are fewer. Nothing is undone |

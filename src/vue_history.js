@@ -1,6 +1,7 @@
 import diff_items_whole_change from './helpers/diff_items_whole_change.js';
 import diff_squash from './helpers/diff_squash.js';
 import gesture_listen from './helpers/gesture_listen.js';
+import is_diff_fitting from './helpers/is_diff_fitting.js';
 import is_same_json from './helpers/is_same_json.js';
 import patch from './helpers/patch.js';
 import unpatch from './helpers/unpatch.js';
@@ -218,8 +219,8 @@ function make_history(object, prop, options)
         if (!inst.diff(prev.value, object[prop])) {
             return;
         }
-        prev.value = inst.clone(object[prop]);
         redo_rebase();
+        prev.value = inst.clone(object[prop]);
         if (!has_step) {
             return;
         }
@@ -381,12 +382,19 @@ function make_history(object, prop, options)
     }
 
     // The steps to redo, made again over a value that `amend_for` changed: a
-    // step that takes a row away holds the row whole, as it was
+    // step that takes a row away holds the row whole, as it was. One that no
+    // longer fits goes, and all after it: it would take away another row
     function redo_rebase() {
         const diffs = [];
+
+        // What the next step was made over, and what it is to be made over now
+        let before_was = prev.value;
         let before = inst.clone(object[prop]);
         for (let i = out.redo_length - 1; i >= 0; --i) {
             const diff = JSON.parse(out.diffs_redo[i]);
+            if (!is_diff_fitting(diff, before_was, before, key_from_row)) {
+                break;
+            }
             const after = patch(inst.clone(before), diff);
             const diff_next = inst.diff(before, after);
 
@@ -394,6 +402,7 @@ function make_history(object, prop, options)
             if (diff_next) {
                 diffs.unshift(is_same_json(diff, diff_next) ? out.diffs_redo[i] : JSON.stringify(diff_next));
             }
+            before_was = patch(inst.clone(before_was), diff);
             before = after;
         }
         out.diffs_redo = diffs;

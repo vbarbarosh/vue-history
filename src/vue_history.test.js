@@ -945,6 +945,59 @@ describe('vue_history amend_for', function () {
         history.undo();
         assert.deepStrictEqual(json_clone(object.rows), [{uid: 'a'}, {uid: 'file', length: 279}]);
     });
+    it('leaves no step to redo in a list where it adds a row', function () {
+        object.rows.push({uid: 'b'});
+        history.capture_force();
+        object.rows.splice(0, 1);
+        history.capture_force();
+        history.undo();
+        history.amend_for(() => object.rows.unshift({uid: 'sound'}));
+        history.redo();
+        assert.deepStrictEqual(object.rows.map(v => v.uid), ['sound', 'a', 'file', 'b']);
+    });
+    it('leaves no step to redo in a row that it takes away', function () {
+        change(object.rows[1], 'length', 5);
+        history.undo();
+        history.amend_for(() => object.rows.pop());
+        history.redo();
+        assert.deepStrictEqual(json_clone(object.rows), [{uid: 'a'}]);
+    });
+    it('leaves the steps to redo that go elsewhere', function () {
+        object = reactive({doc: {rows: [{uid: 'a', peaks: []}], title: 'one'}});
+        history = vue_history(object, 'doc');
+        change(object.doc, 'title', 'two');
+        object.doc.rows.push({uid: 'b'});
+        history.capture_force();
+        history.undo_as_one(2);
+        history.amend_for(() => object.doc.rows[0].peaks.push(1, 5, 2));
+        history.redo();
+        assert.deepStrictEqual(json_clone(object.doc), {rows: [{uid: 'a', peaks: [1, 5, 2]}, {uid: 'b'}], title: 'two'});
+    });
+    it('leaves a step to redo in the row that the step before it adds', function () {
+        object.rows.push({uid: 'b', left: 0});
+        history.capture_force();
+        change(object.rows[2], 'left', 50);
+        history.undo();
+        history.undo();
+        length_set();
+        history.redo();
+        history.redo();
+        assert.deepStrictEqual(json_clone(object.rows), [{uid: 'a'}, {uid: 'file', length: 279}, {uid: 'b', left: 50}]);
+    });
+    it('leaves the steps to redo before the first that no longer fits', function () {
+        object = reactive({doc: {rows: [{uid: 'a'}, {uid: 'b'}], title: 'one'}});
+        history = vue_history(object, 'doc');
+        change(object.doc, 'title', 'two');
+        object.doc.rows.pop();
+        history.capture_force();
+        change(object.doc, 'title', 'three');
+        history.undo();
+        history.undo();
+        history.undo();
+        history.amend_for(() => object.doc.rows.unshift({uid: 'c'}));
+        history.redo();
+        assert.deepStrictEqual([object.doc.title, history.redo_length], ['two', 0]);
+    });
     it('leaves nothing to redo that it did already', function () {
         change(object.rows[1], 'length', 279);
         history.undo();

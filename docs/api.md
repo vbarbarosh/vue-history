@@ -96,7 +96,7 @@ Each of them is reactive.
 | `value_at(steps)` | A copy of the value as it was `steps` undos ago; `null` when there are fewer. Nothing is undone |
 | `mark()` | `{undo_length, last_diff}`: two marks are equal when nothing changed between them |
 | `capture()`, `capture_force()` | Takes a change now, with no wait for Vue. `capture_force` does so even between `disable` and `enable`, and calls no `before_capture` |
-| `$on('before_capture', fn)`, `$off('before_capture', fn)` | `fn` is called before a change is taken. What it changes is a part of that change |
+| `$on('before_capture', fn)`, `$off('before_capture', fn)` | `fn` is called before a change is taken, and at each change while the history is held off. What it changes is a part of that change. It is called again until it leaves the value alone, 10 times at most |
 | `$destroy()` | Watches the value no more. A history lives on when the component that made it is gone; one made for a value that outlives the component is destroyed with it |
 
 `undo` and `redo` put a new copy in `object[prop]`. When what the last step
@@ -105,10 +105,14 @@ nothing.
 
 ## What answers a change
 
-A `before_capture` listener, and with `post` a watcher, runs after an undo and a
-redo as well. It has to leave a value alone that is right already: one that sets
-`size` back to 1 whenever `kind` changes would do so after an undo too, and that
-would be a new step.
+What a `before_capture` listener changes is never a step of its own. It is a part of
+the change it answers; after an `amend_for`, a `silent`, an undo or a redo it is a part
+of the last step, and the steps to redo stay.
+
+A listener, and with `post` a watcher, runs after an undo and a redo as well. It has
+to leave a value alone that is right already: one that sets `size` back to 1 whenever
+`kind` changes would do so after an undo too. When a listener does it, the size that
+was there is lost; when a watcher does, that is a new step.
 
 ## Rows that point at one another
 

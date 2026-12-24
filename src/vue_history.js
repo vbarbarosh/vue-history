@@ -6,13 +6,17 @@ import is_same_json from './helpers/is_same_json.js';
 import patch from './helpers/patch.js';
 import unpatch from './helpers/unpatch.js';
 
-import {computed, effectScope, nextTick, reactive, shallowRef, watch} from 'vue';
+import {computed, effectScope, nextTick, reactive, shallowRef, toRaw, watch} from 'vue';
 import {create as jsondiffpatch_create} from 'jsondiffpatch';
 
 // With no press held, changes keep one gesture while they come less than
 // this apart: a field typed, a row nudged by keys. `options.squash_timeout_ms`
 // takes its place
 const SQUASH_TIMEOUT_MS = 1000;
+
+// The listeners are asked again while they go on changing the value: so many
+// times at most, for one that never leaves it alone
+const ANSWERS_MAX = 10;
 
 // Undo and redo of `object[prop]`, the value: plain JSON data that Vue
 // watches. Every change of it becomes a step by itself.
@@ -88,11 +92,14 @@ function make_history(object, prop, options)
     let hold_time = null;
     let is_capturing = false;
 
+    // The value as the listeners left it
+    let answered = null;
+
     // The value an undo or a redo has replaced, while the new one is on its way:
     // with v-model it comes a tick later
     let replaced = null;
 
-    const watch_stop = watch(() => object[prop], (options.flush === 'post') ? capture_later : capture, {deep: true});
+    const watch_stop = watch(() => object[prop], (options.flush === 'post') ? capture_later : capture_told, {deep: true});
     return out;
 
     // `before_capture`: a change is about to be taken. What the listener
@@ -206,31 +213,28 @@ function make_history(object, prop, options)
     // The changes `fn` makes join the last step, not a step of their own: a
     // fact found about the value, as the length of a file just added, belongs
     // to the change that brought it. With no step to join, the history starts
-    // from them; inside a batch, the batch's step takes them as any other
+    // from them; inside a batch, or in a listener, the step to come takes them
+    // as any other
     function amend_for(fn) {
-        if (out.is_disabled) {
+        if (out.is_disabled || is_capturing) {
             fn();
             return;
         }
         capture_force();
-        const has_step = (out.undo_length > 0);
-        const before = value_at(1);
-        fn();
-        if (!inst.diff(prev.value, object[prop])) {
-            return;
+
+        // A batch that `fn` makes is no step of its own either
+        out.disable_counter++;
+        try {
+            fn();
         }
-        redo_rebase();
-        prev.value = inst.clone(object[prop]);
-        if (!has_step) {
-            return;
+        finally {
+            out.disable_counter--;
         }
-        const diff = inst.diff(before, object[prop]);
-        if (diff) {
-            step_replace(diff);
+        if (diff_untold()) {
+            listeners_ask();
+            step_amend();
         }
-        else {
-            step_drop();
-        }
+        hold_time = null;
     }
 
     // The changes `fn(rows)` makes are no step and no part of one: a fact that
@@ -268,30 +272,66 @@ function make_history(object, prop, options)
         return value;
     }
 
-    // Vue calls it as the value changes
+    // Takes what changed since the last step, and what the listeners change in
+    // answer. With nothing new they answer the last step, or an undo or a redo:
+    // what they change is no step, for it is not the user's
     function capture() {
         // From a listener that ends a batch of its own
         if (is_capturing) {
             return;
         }
-        is_capturing = true;
-        try {
-            for (const listener of listeners_by_event.before_capture) {
-                listener();
-            }
+        const is_answer = out.is_enabled && (listeners_by_event.before_capture.size > 0) && !diff_untold();
+        listeners_ask();
+        if (out.is_disabled) {
+            return;
         }
-        finally {
-            is_capturing = false;
+        if (is_answer) {
+            step_amend();
         }
-        if (out.is_enabled) {
+        else {
             capture_force();
-            hold_time = null;
+        }
+        hold_time = null;
+    }
+
+    // Vue tells of each change, of what the listeners changed too. Asked again of
+    // the value as they left it, one that builds a list anew each time would
+    // have no end
+    function capture_told() {
+        const is_answered = is_same_json(answered, toRaw(object[prop]));
+        if (!is_answered || (out.is_enabled && diff_untold())) {
+            capture();
         }
     }
 
     // Once the app's own watchers are done, however late Vue woke them
     function capture_later() {
-        nextTick(capture);
+        nextTick(capture_told);
+    }
+
+    // Asks the listeners until they leave the value alone: one may answer what
+    // another has changed
+    function listeners_ask() {
+        const listeners = listeners_by_event.before_capture;
+        if (listeners.size === 0) {
+            return;
+        }
+        is_capturing = true;
+        try {
+            answered = inst.clone(toRaw(object[prop]));
+            for (let i = 0; i < ANSWERS_MAX; ++i) {
+                for (const listener of listeners) {
+                    listener();
+                }
+                if (is_same_json(answered, toRaw(object[prop]))) {
+                    return;
+                }
+                answered = inst.clone(toRaw(object[prop]));
+            }
+        }
+        finally {
+            is_capturing = false;
+        }
     }
 
     // Takes what changed since the last step, now, held off or not
@@ -343,6 +383,28 @@ function make_history(object, prop, options)
 
     function step_replace(diff) {
         out.diffs_undo.splice(-1, 1, JSON.stringify(diff));
+    }
+
+    // What changed since the last step becomes a part of it. With no step there,
+    // the history starts from it
+    function step_amend() {
+        if (!diff_untold()) {
+            return;
+        }
+        const has_step = (out.undo_length > 0);
+        const before = value_at(1);
+        redo_rebase();
+        prev.value = inst.clone(object[prop]);
+        if (!has_step) {
+            return;
+        }
+        const diff = inst.diff(before, object[prop]);
+        if (diff) {
+            step_replace(diff);
+        }
+        else {
+            step_drop();
+        }
     }
 
     function step_drop() {

@@ -658,6 +658,17 @@ describe('vue_history squash', function () {
         drag_slowly(120);
         assert.strictEqual(history.undo_length, 1);
     });
+    it('counts so after a batch in an `amend_for`', function () {
+        options.squash_timeout_ms = 5000;
+        drag_slowly(60);
+        history.amend_for(() => history.as_one_step(() => object.rows[0].top = 1));
+        now += 5000;
+        press(function () {
+            object.rows[0].left = 120;
+            change(object.rows[0], 'top', 2);
+        });
+        assert.strictEqual(history.undo_length, 2);
+    });
     it('makes a step of its own of a drag that starts after the timeout', function () {
         options.squash_timeout_ms = 5000;
         drag_slowly(60);
@@ -790,6 +801,76 @@ describe('vue_history before_capture', function () {
         object.rows[0].left = 10;
         await nextTick();
         assert.deepStrictEqual([object.rows[1].left, history.undo_length], [10, 1]);
+    });
+    it('takes what one listener changes in answer to another as a part of the step', async function () {
+        history.$on('before_capture', () => object.rows[1].top = object.rows[1].left);
+        history.$on('before_capture', follow);
+        object.rows[0].left = 10;
+        await nextTick();
+        history.undo();
+        assert.deepStrictEqual([json_clone(object.rows), history.undo_length], [[{uid: 'a', left: 0}, {uid: 'b', left: 0, top: 0}], 0]);
+    });
+    it('makes no step of what a listener changes after an undo', async function () {
+        object.rows[1].left = 5;
+        history.clear();
+        history.$on('before_capture', follow);
+        object.rows[0].top = 10;
+        await nextTick();
+        history.undo();
+        await nextTick();
+        assert.deepStrictEqual([object.rows[1].left, history.undo_length, history.redo_length], [0, 0, 1]);
+    });
+    it('makes no step of what a listener changes after a load', async function () {
+        history.$on('before_capture', follow);
+        object.rows = [{uid: 'a', left: 5}, {uid: 'b', left: 0}];
+        history.clear();
+        await nextTick();
+        assert.deepStrictEqual([object.rows[1].left, history.undo_length], [5, 0]);
+    });
+    it('asks a listener as the history is held off no more', async function () {
+        const seen = [];
+        history.$on('before_capture', () => seen.push(history.is_disabled));
+        history.disable();
+        object.rows[0].left = 10;
+        await nextTick();
+        history.enable();
+        await nextTick();
+        assert.deepStrictEqual(seen, [true, false]);
+    });
+    for (const [name, options, is_held] of [
+        ['', {}, false],
+        [' while the history is held off', {}, true],
+        [' with `flush: post`', {flush: 'post'}, false],
+        [' with `flush: post` while the history is held off', {flush: 'post'}, true],
+    ]) {
+        it(`asks a listener that builds a list anew once${name}`, async function () {
+            object = reactive({doc: {picked: ['a'], title: ''}});
+            history = vue_history(object, 'doc', options);
+            if (is_held) {
+                history.disable();
+            }
+            let calls = 0;
+            history.$on('before_capture', function () {
+                assert.ok(++calls < 100, 'no end');
+                object.doc.picked = object.doc.picked.filter(v => v !== 'b');
+            });
+            object.doc.title = 'one';
+            for (let i = 0; i < 5; ++i) {
+                await nextTick();
+            }
+            assert.strictEqual(calls, 1);
+        });
+    }
+    it('asks a listener that never leaves the value alone 10 times', async function () {
+        let calls = 0;
+        history.$on('before_capture', function () {
+            assert.ok(++calls < 100, 'no end');
+            object.rows[1].left++;
+        });
+        object.rows[0].left = 10;
+        await nextTick();
+        await nextTick();
+        assert.deepStrictEqual([calls, history.undo_length], [10, 1]);
     });
     it('calls a listener taken off no more', async function () {
         history.$on('before_capture', follow);
@@ -1008,6 +1089,36 @@ describe('vue_history amend_for', function () {
         history.amend_for(() => object.rows.pop());
         assert.strictEqual(history.undo_length, 0);
     });
+    it('joins the change made right before it', function () {
+        object.rows.push({uid: 'b'});
+        history.amend_for(() => object.rows[2].length = 5);
+        history.undo();
+        assert.deepStrictEqual(json_clone(object.rows), [{uid: 'a'}, {uid: 'file', length: 0}]);
+    });
+    it('takes what a listener changes in answer into the step, at once', function () {
+        history.$on('before_capture', () => object.rows[0].total = object.rows[1]?.length ?? 0);
+        length_set();
+        assert.deepStrictEqual([object.rows[0].total, history.undo_length], [279, 1]);
+        history.undo();
+        assert.deepStrictEqual([object.rows.length, history.undo_length], [1, 0]);
+    });
+    it('asks no listener when it changes nothing', function () {
+        let calls = 0;
+        history.$on('before_capture', () => ++calls);
+        history.amend_for(() => {});
+        assert.strictEqual(calls, 0);
+    });
+    it('takes a batch made in it into the step', function () {
+        history.amend_for(() => history.as_one_step(() => object.rows[1].length = 279));
+        assert.strictEqual(history.undo_length, 1);
+    });
+    it('leaves its changes to the change that a listener calls it for', async function () {
+        history.$on('before_capture', () => history.amend_for(() => object.rows[1].length = object.rows.length));
+        press(() => object.rows.push({uid: 'b'}));
+        await nextTick();
+        history.undo();
+        assert.deepStrictEqual([json_clone(object.rows), history.undo_length], [[{uid: 'a'}, {uid: 'file', length: 2}], 1]);
+    });
 });
 
 describe('vue_history silent', function () {
@@ -1055,6 +1166,15 @@ describe('vue_history silent', function () {
         history.undo();
         history.redo();
         assert.deepStrictEqual(json_clone(object.rows), [{uid: 'a'}, {uid: 'file', left: 0, src: 'a.png'}]);
+    });
+    it('takes what a listener changes in answer into the last step', async function () {
+        history.$on('before_capture', () => object.rows[0].total = object.rows.filter(v => v.src).length);
+        history.silent(src_set);
+        await nextTick();
+        assert.deepStrictEqual([object.rows[0].total, history.undo_length], [1, 1]);
+        history.undo();
+        await nextTick();
+        assert.deepStrictEqual([object.rows[0].total, history.undo_length], [0, 0]);
     });
     it('is in the row an undo of its removal brings back', function () {
         object.rows.splice(1, 1);

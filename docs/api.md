@@ -111,6 +111,14 @@ The steps to redo stay, up to the first that no longer fits: one that goes into 
 where `fn` added, removed or moved rows, or into an object that `fn` took away. With no
 step there, the history starts from the change.
 
+Start with A, B and an empty history. Remove B and undo. There is now one
+step to redo, the removal of B. Reverse the rows with `into_last_step`.
+This adds no undo step and drops the removal because A is now second.
+Both counts are zero. Calling `redo()` does nothing. The list stays B, A.
+
+Give each row a stable, unique `uid` or `id` when it can move and change its
+contents at the same time.
+
 ### Into every step
 
 A file is uploaded while the user works on. Its address is no step of theirs: it goes into

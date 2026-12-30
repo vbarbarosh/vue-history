@@ -5,7 +5,9 @@ component's `this`, or any object the value is read from and written to; `prop`
 may be a computed property with `get` and `set`.
 
 The value is plain JSON data. The rows of a list are told apart by their `uid`,
-else by their `id`, else by their place.
+else by their `id`, else by their place. A key can be any number or string,
+including `0`, `''` and `'$$index:0'`. A row with a key and a row without one
+are different rows even when they occupy the same position.
 
 ```js
 import vue_history from '@vbarbarosh/vue-history';

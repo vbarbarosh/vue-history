@@ -100,17 +100,21 @@ function indexes_match(left, right, key_from_row)
 function is_same_row(left, i, right, j, key_from_row)
 {
     if (is_object(left[i]) && is_object(right[j])) {
-        return key_from_row(left[i], i) === key_from_row(right[j], j);
+        const key = key_from_row(left[i], i);
+        if ((key === undefined) && (i !== j)) {
+            return false;
+        }
+        return key === key_from_row(right[j], j);
     }
     return left[i] === right[j];
 }
 
-// Rows by their keys and values by themselves, a text never for a key
+// A position, a row key and a text value each have their own prefix
 function match_key(row, index, key_from_row)
 {
     if (is_object(row)) {
         const key = key_from_row(row, index);
-        return `${typeof key} ${key}`;
+        return (key === undefined) ? `place ${index}` : `${typeof key} ${key}`;
     }
     return (typeof row === 'string') ? `text ${row}` : row;
 }
@@ -120,7 +124,12 @@ function is_renamed(row_prev, row_next, key_from_row)
     if (!is_object(row_prev) || !is_object(row_next)) {
         return false;
     }
-    const name = ['uid', 'id'].find(v => (row_prev[v] === key_from_row(row_prev, 0)) && (row_next[v] === key_from_row(row_next, 0)));
+    const key_prev = key_from_row(row_prev, 0);
+    const key_next = key_from_row(row_next, 0);
+    if ((key_prev === undefined) || (key_next === undefined)) {
+        return false;
+    }
+    const name = ['uid', 'id'].find(v => (row_prev[v] === key_prev) && (row_next[v] === key_next));
     return (name !== undefined) && is_same_json({...row_prev, [name]: null}, {...row_next, [name]: null});
 }
 

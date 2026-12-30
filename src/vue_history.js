@@ -559,13 +559,15 @@ function state_uid_next()
     return ++state_uid_last;
 }
 
-// What tells a row of a list from the others: its `uid`, else its `id`, else
-// its place. Never undefined: with no key, a list that holds a value twice
-// reads as changed when it is not, and an undo makes a step
-function key_from_row(row, index)
+// Numbers and strings are row keys. Use null for a plain value and
+// undefined for a row matched by place so neither can pass for a key.
+function key_from_row(row)
 {
-    const key = row && (row.uid ?? row.id);
-    return ['number', 'string'].includes(typeof key) ? key : `$$index:${index}`;
+    if ((row === null) || (typeof row !== 'object')) {
+        return null;
+    }
+    const key = row.uid ?? row.id;
+    return ['number', 'string'].includes(typeof key) ? key : undefined;
 }
 
 // Undefined for a text that is no JSON, which then is not the value

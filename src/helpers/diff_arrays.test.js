@@ -3,7 +3,7 @@ import diff_arrays from './diff_arrays.js';
 
 import {create} from 'jsondiffpatch';
 
-const inst = create({objectHash: (v, i) => v.uid ?? v.id ?? `place ${i}`});
+const inst = create({objectHash: v => v.uid ?? v.id});
 inst.processor.pipes.diff.replace('arrays', diff_arrays);
 
 describe('diff_arrays', function () {
@@ -22,6 +22,18 @@ describe('diff_arrays', function () {
     });
     it('tells rows with no key apart by their place', function () {
         assert.deepStrictEqual(inst.diff([{n: 1}, {n: 2}], [{n: 2}]), {_t: 'a', _1: [{n: 2}, 0, 0], 0: {n: [1, 2]}});
+    });
+    it('matches an unkeyed row at the end only at its own position', function () {
+        const diff = inst.diff([{id: 1}, {n: 2}], [{n: 2}]);
+        assert.deepStrictEqual(diff, {_t: 'a', _0: [{id: 1}, 0, 0], _1: [{n: 2}, 0, 0], 0: [{n: 2}]});
+    });
+    it('keeps positions separate from keys when matching the middle of a list', function () {
+        const diff = inst.diff([{id: 1}, {n: 2}, {id: 3}], [{n: 2}, {id: 'place 1'}, {id: 3}]);
+        assert.deepStrictEqual(diff, {_t: 'a', _0: [{id: 1}, 0, 0], _1: [{n: 2}, 0, 0], 0: [{n: 2}], 1: [{id: 'place 1'}]});
+    });
+    it('tells adding a key apart from renaming one', function () {
+        const diff = inst.diff([{n: 1}], [{uid: 0, n: 1}]);
+        assert.deepStrictEqual(diff, {_t: 'a', _0: [{n: 1}, 0, 0], 0: [{uid: 0, n: 1}]});
     });
     it('compares as many values as before place by place', function () {
         assert.deepStrictEqual(inst.diff([10, 15], [15, 20]), {_t: 'a', 0: [10, 15], 1: [15, 20]});

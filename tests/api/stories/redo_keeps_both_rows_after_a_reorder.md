@@ -3,19 +3,21 @@
 I start with A, B and an empty history. I remove B and press Undo.
 B is back, and Redo would remove it again.
 
-Now I reverse the rows with `into_last_step` and call `redo()`.
+I reverse the rows with `into_last_step` and call `redo()`. I repeat
+from the start, this time making both letters lowercase as I reverse them.
 
 ## Expected
 
-| After | Rows | Undo | Redo |
-|---|---|---:|---:|
-| Undo | A, B | 0 | 1 |
-| Reverse with `into_last_step` | B, A | 0 | 0 |
-| Call `redo()` | B, A | 0 | 0 |
+Both times, the reversal clears the pending removal and adds no Undo step.
+Calling `redo()` leaves both rows in their new order.
 
-The reversal adds no Undo step and clears the pending removal.
-Calling `redo()` does nothing.
+| After | Reverse only | Reverse and edit | Undo | Redo |
+|---|---|---|---:|---:|
+| Undo | A, B | A, B | 0 | 1 |
+| `into_last_step` | B, A | b, a | 0 | 0 |
+| Call `redo()` | B, A | b, a | 0 | 0 |
 
 ## Why
 
-The removal would delete the second row. That row is now A.
+The removal targets the second row. After the swap it would delete
+`A` in the first run and `a` in the second.

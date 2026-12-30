@@ -24,6 +24,21 @@ describe('is_diff_fitting', function () {
         const b = [rows[1], rows[0]];
         assert.strictEqual(is_fitting({_t: 'a', 1: {left: [0, 50]}}, b), false);
     });
+    it('refuses a move when two changed rows share a key', function () {
+        const a = [{uid: 0, left: 1}, {uid: 'b'}, {uid: 0, left: 2}];
+        const b = [{uid: 0, left: 3}, {uid: 'b'}, {uid: 0, left: 4}];
+        assert.strictEqual(is_diff_fitting({_t: 'a', _2: ['', 0, 3]}, a, b, v => v.uid), false);
+    });
+    it('accepts one change per key even when other rows have those keys', function () {
+        const a = [{uid: 0}, {uid: '0'}, {uid: 0, left: 1}, {uid: '0', left: 2}];
+        const b = [a[0], a[1], {uid: 0, left: 3}, {uid: '0', left: 4}];
+        assert.strictEqual(is_diff_fitting({_t: 'a', _3: [a[3], 0, 0]}, a, b, v => v.uid), true);
+    });
+    it('allows a coordinate to take the previous value of another, but refuses a swap', function () {
+        const diff = {_t: 'a', 0: [10, 20], 1: [15, 25]};
+        assert.strictEqual(is_diff_fitting(diff, [10, 15], [15, 20], () => null), true);
+        assert.strictEqual(is_diff_fitting(diff, [10, 15], [15, 10], () => null), false);
+    });
     it('is false when a row gave way to another', function () {
         const b = [rows[0], {uid: 'c', left: 0, box: {w: 1}}];
         assert.strictEqual(is_fitting({_t: 'a', 1: {left: [0, 50]}}, b), false);

@@ -65,6 +65,75 @@ describe('Redo keeps both rows after a reorder | stories', function () {
         assert.strictEqual(history.redo_length, 0);
     });
 
+    it('keeps both letters when the reversal also changes their case', function () {
+        const object = last_row_remove_and_undo(['A', 'B']);
+        history.into_last_step(() => object.rows = object.rows.map(v => v.toLowerCase()).reverse());
+        assert.deepStrictEqual([...object.rows], ['b', 'a']);
+        assert.strictEqual(history.undo_length, 0);
+        assert.strictEqual(history.redo_length, 0);
+        assert.strictEqual(history.is_redo_disabled, true);
+
+        const state_uid = history.state_uid;
+        history.redo();
+        assert.deepStrictEqual([...object.rows], ['b', 'a']);
+        assert.strictEqual(history.undo_length, 0);
+        assert.strictEqual(history.redo_length, 0);
+        assert.strictEqual(history.state_uid, state_uid);
+    });
+
+    for (const [name, fields] of [['no key', {}], ['a repeated key', {uid: 'x'}]]) {
+        it(`keeps both rows with ${name} when the reversal also edits them`, function () {
+            const object = last_row_remove_and_undo([{...fields, name: 'A', left: 0}, {...fields, name: 'B', left: 0}]);
+            history.into_last_step(function () {
+                object.rows.reverse();
+                for (const row of object.rows) {
+                    row.left = 5;
+                }
+            });
+            const pending = history.redo_length;
+            history.redo();
+            assert.deepStrictEqual(object.rows.map(v => [v.name, v.left]), [['B', 5], ['A', 5]]);
+            assert.deepStrictEqual([pending, history.undo_length, history.redo_length], [0, 0, 0]);
+        });
+    }
+
+    it('drops a pending edit when a listener reverses and changes the rows on Undo', function () {
+        const object = reactive({rows: [{name: 'A', left: 0}, {name: 'B', left: 0}]});
+        history = vue_history(object, 'rows');
+        history.as_one_step(() => object.rows[1].left = 10);
+        history.on_change(function () {
+            if (object.rows[0].name === 'A') {
+                object.rows.reverse();
+                for (const row of object.rows) {
+                    row.name = row.name.toLowerCase();
+                }
+            }
+        });
+        history.undo();
+        history.redo();
+        assert.deepStrictEqual(object.rows.map(v => [v.name, v.left]), [['b', 0], ['a', 0]]);
+        assert.deepStrictEqual([history.undo_length, history.redo_length], [0, 0]);
+    });
+
+    it('keeps an earlier redo but drops the removal when two unkeyed rows change in place', function () {
+        const object = reactive({doc: {title: 'one', rows: ['A', 'B']}});
+        history = vue_history(object, 'doc');
+        history.as_separate_step(() => object.doc.title = 'two');
+        history.as_separate_step(() => object.doc.rows.pop());
+        history.as_separate_step(() => object.doc.title = 'three');
+        history.undo();
+        history.undo();
+        history.undo();
+        assert.strictEqual(history.redo_length, 3);
+
+        history.into_last_step(() => object.doc.rows = ['a', 'b']);
+        assert.strictEqual(history.redo_length, 1);
+        history.redo();
+        assert.strictEqual(object.doc.title, 'two');
+        assert.deepStrictEqual([...object.doc.rows], ['a', 'b']);
+        assert.strictEqual(history.redo_length, 0);
+    });
+
     it('keeps the removal when another row was edited in place', function () {
         const object = last_row_remove_and_undo([{width: 10}, {width: 20}]);
         history.into_last_step(() => object.rows[0].width = 15);

@@ -54,8 +54,8 @@
         "test:page": "npm run test:page:vue2 && npm run test:page:vue3",
         "test:page:vue2": "VUE=2 mocha tests/page.test.js",
         "test:page:vue3": "VUE=3 mocha tests/page.test.js",
-        "test:vue2": "mocha --import=./tests/vue2.js 'src/**/*.test.js' 'tests/*.test.cjs'",
-        "test:vue3": "mocha 'src/**/*.test.js' 'tests/*.test.cjs'"
+        "test:vue2": "mocha --import=./tests/vue2.js 'src/**/*.test.js' 'tests/*.test.cjs' 'tests/api/**/*.test.js'",
+        "test:vue3": "mocha 'src/**/*.test.js' 'tests/*.test.cjs' 'tests/api/**/*.test.js'"
     },
     "dependencies": {
         "jsondiffpatch": "^0.7.6"

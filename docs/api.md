@@ -44,6 +44,9 @@ a word in the next, are two. Fields changed and changed back in one gesture leav
 no step. Rows added, removed or moved never join. Any change empties the redo
 stack.
 
+If `into_every_step` changes the number or order of rows, the next edit
+starts a new step. [The old steps no longer fit](#into-every-step).
+
 With `squash: true` two changes, one after the other, are one step whenever they change
 the same fields, however long the pause between them: a box dragged three times is one
 step, and one undo puts it back where the first drag began. A checkbox ticked and
@@ -151,9 +154,25 @@ list. So `fn`
 * finds its row by its fields, never by its place, and a list may lack it;
 * gives the same row the same each time: a time or a new `uid` is made before the call;
 * changes what follows from it as well: left to a watcher, that would be a step;
-* adds, removes and moves no row: the steps would no longer fit, and undo would refuse them.
+* keeps the same rows in the same order. It may replace a row with an updated copy.
 
 A step with nothing left to change is gone.
+
+Use an ordinary step to add, remove or move rows. A saved step identifies a
+row by its position. If `into_every_step` changes the order or number of
+rows, `undo()` and `redo()` throw an `AssertionError` when they reach an old
+step. The rows and both stacks stay unchanged. The same check applies to
+`undo_as_one()` and `value_at()`.
+
+For example, move A from 0 to 10. By mistake, use `into_every_step` to
+insert B at 10 ahead of A. Undo refuses to move B even though its `left`
+matches the value recorded for A.
+
+| After | Rows in order | Undo | Redo |
+|---|---|---:|---:|
+| Move A | A = 10 | 1 | 0 |
+| Insert B | B = 10, A = 10 | 1 | 0 |
+| Call `undo()` | B = 10, A = 10 | 1 | 0 |
 
 ## Options
 

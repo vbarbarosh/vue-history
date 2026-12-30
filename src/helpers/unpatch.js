@@ -1,3 +1,4 @@
+import assert_step_fits from './assert_step_fits.js';
 import field_of from './field_of.js';
 import is_same_json from './is_same_json.js';
 
@@ -16,7 +17,7 @@ function unpatch(b, diff)
         return unpatch_value(b, diff);
     }
     const is_list = (diff._t === 'a');
-    assert_fits(is_list ? Array.isArray(b) : ((typeof b === 'object') && (b !== null)));
+    assert_step_fits(is_list ? Array.isArray(b) : ((typeof b === 'object') && (b !== null)));
     return is_list ? unpatch_array(b, diff) : unpatch_object(b, diff);
 }
 
@@ -30,7 +31,7 @@ function unpatch_value(b, diff)
         assert_same_json(b, diff[1]);
         return diff[0];
     default: // [old, 0, 0], there is nothing now
-        assert_fits(b === undefined);
+        assert_step_fits(b === undefined);
         return diff[0];
     }
 }
@@ -74,7 +75,7 @@ function unpatch_array(b, diff)
         }
         const index = Number(key.slice(1));
         if (delta[2] === 3) { // ['', index now, 3], moved
-            assert_fits(delta[1] < b.length);
+            assert_step_fits(delta[1] < b.length);
             returning_rows.push({index, row: b[delta[1]]});
             leaving_indexes.push(delta[1]);
         }
@@ -103,22 +104,12 @@ function is_added(diff)
 
 function assert_same_json(value, expected)
 {
-    assert_fits(is_same_json(json_clone(value), expected));
+    assert_step_fits(is_same_json(json_clone(value), expected));
 }
 
 function json_clone(value)
 {
     return (value === undefined) ? undefined : JSON.parse(JSON.stringify(value));
-}
-
-function assert_fits(is_fitting)
-{
-    if (is_fitting) {
-        return;
-    }
-    const error = new Error('The value is not as the last step left it: a change of it was not taken into its history');
-    error.name = 'AssertionError';
-    throw error;
 }
 
 export default unpatch;

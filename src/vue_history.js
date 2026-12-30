@@ -1,3 +1,4 @@
+import assert_step_fits from './helpers/assert_step_fits.js';
 import call_finally from './helpers/call_finally.js';
 import diff_arrays from './helpers/diff_arrays.js';
 import diff_objects from './helpers/diff_objects.js';
@@ -237,31 +238,45 @@ function make_history(object, prop, options)
     // The history reads as if the rows had always been so. For a value that is a
     // list. The value itself comes last: when `fn` throws, nothing has changed
     function into_every_step(fn) {
+        let is_misaligned = false;
+
         const value_next = inst.clone(prev.value);
         const steps_undo = [];
         const steps_redo = [];
 
         let rows = inst.clone(prev.value);
         for (let i = out.undo_length - 1; i >= 0; --i) {
-            const {uid, diff_json} = state.steps_undo[i];
-            steps_undo.unshift({uid, diff_json: diff_rows_change(inst, diff_json, rows, fn)});
-            rows = unpatch(rows, JSON.parse(diff_json));
+            const step = state.steps_undo[i];
+            const diff = diff_of(step);
+            steps_undo.unshift({uid: step.uid, diff_json: diff_rows_change(inst, step.diff_json, rows, rows_change)});
+            rows = unpatch(rows, diff);
         }
 
         rows = inst.clone(prev.value);
         for (let i = out.redo_length - 1; i >= 0; --i) {
-            const {uid, diff_json} = state.steps_redo[i];
-            rows = patch(rows, JSON.parse(diff_json));
-            steps_redo.unshift({uid, diff_json: diff_rows_change(inst, diff_json, rows, fn)});
+            const step = state.steps_redo[i];
+            rows = patch(rows, diff_of(step));
+            steps_redo.unshift({uid: step.uid, diff_json: diff_rows_change(inst, step.diff_json, rows, rows_change)});
         }
 
-        for (const value of [value_next, object[prop]]) {
-            if (value) { // Null while there is no list
-                fn(value);
-            }
+        if (value_next) { // Null while there is no list
+            rows_change(value_next);
         }
-
+        const current = object[prop];
+        if (current) {
+            fn(current);
+        }
         prev.value = value_next;
+
+        // A step addresses a row by position. A different row there can
+        // have the very same value, so the diff alone cannot catch a shift.
+        if (is_misaligned) {
+            for (const step of [...state.steps_undo, ...state.steps_redo]) {
+                step.is_misaligned = true;
+            }
+            squash_gesture_index = null;
+            return;
+        }
 
         // A step with nothing left to change goes
         if ((steps_undo.length > 0) && !steps_undo[steps_undo.length - 1].diff_json) {
@@ -269,6 +284,44 @@ function make_history(object, prop, options)
         }
         state.steps_undo = steps_undo.filter(v => v.diff_json);
         state.steps_redo = steps_redo.filter(v => v.diff_json);
+
+        // A row may be replaced in place. Its replacement must be the same
+        // when the callback sees just that row, as it does in a saved step.
+        function rows_change(list) {
+            const end = list.length;
+            const places = (end > 1) ? list.slice() : null;
+            const before = (places && (list !== value_next)) ? inst.clone(list) : prev.value;
+            fn(list);
+            if (list.length !== end) {
+                is_misaligned = true;
+                return;
+            }
+            if (!places || is_misaligned) {
+                return;
+            }
+            let original_rows;
+            for (let i = 0; i < end; ++i) {
+                const row = list[i];
+                if (row === places[i]) {
+                    continue;
+                }
+
+                // Two distinct rows can have identical fields.
+                if (row && (typeof row === 'object')) {
+                    original_rows ??= new Set(places);
+                    if (original_rows.has(row)) {
+                        is_misaligned = true;
+                        return;
+                    }
+                }
+                const single = [inst.clone(before[i])];
+                fn(single);
+                if ((single.length !== 1) || !is_same_json(single[0], row)) {
+                    is_misaligned = true;
+                    return;
+                }
+            }
+        }
     }
 
     // A copy of the value as it was `steps` undos ago, 0 for now; null when
@@ -279,7 +332,7 @@ function make_history(object, prop, options)
         }
         let value = inst.clone((steps > 0) ? prev.value : value_raw());
         for (let i = 1; i <= steps; ++i) {
-            value = unpatch(value, JSON.parse(state.steps_undo[out.undo_length - i].diff_json));
+            value = unpatch(value, diff_of(state.steps_undo[out.undo_length - i]));
         }
         return value;
     }
@@ -409,7 +462,7 @@ function make_history(object, prop, options)
     function step_add(diff) {
         const time = Date.now();
         if (is_squash_open(time)) {
-            const last = {value: JSON.parse(state.steps_undo[out.undo_length - 1].diff_json)};
+            const last = {value: diff_of(state.steps_undo[out.undo_length - 1])};
             options.before_squash?.(last.value, diff);
             switch (diff_squash(last, {value: diff})) {
             case 'return_to_origin':
@@ -439,13 +492,18 @@ function make_history(object, prop, options)
         if (!diff_untold()) {
             return;
         }
-        const has_step = (out.undo_length > 0);
-        const before = value_at(1);
+        const step = state.steps_undo[out.undo_length - 1];
+        const before = (step && !step.is_misaligned) ? value_at(1) : null;
         redo_rebase();
         prev.value = inst.clone(value_raw());
         answers_await();
-        if (!has_step) {
+        if (!step) {
             state.start_uid = state_uid_next();
+            return;
+        }
+        if (step.is_misaligned) {
+            // A listener can still update the value, but it cannot repair the step.
+            step.uid = state_uid_next();
             return;
         }
         const diff = inst.diff(before, value_raw());
@@ -467,7 +525,8 @@ function make_history(object, prop, options)
     // makes reactive whole: a field put back on the live value would not be
     function step_move(src, dest, apply) {
         const step = src[src.length - 1];
-        value_set(apply(inst.clone(prev.value), JSON.parse(step.diff_json)));
+        const diff = diff_of(step);
+        value_set(apply(inst.clone(prev.value), diff));
         src.pop();
         dest.push(step);
         capture_answers();
@@ -517,8 +576,11 @@ function make_history(object, prop, options)
         let before_was = prev.value;
         let before = inst.clone(value_raw());
         for (let i = out.redo_length - 1; i >= 0; --i) {
-            const {uid, diff_json} = state.steps_redo[i];
-            const diff = JSON.parse(diff_json);
+            const step = state.steps_redo[i];
+            if (step.is_misaligned) {
+                break;
+            }
+            const diff = diff_of(step);
             if (!is_diff_fitting(diff, before_was, before, key_from_row)) {
                 break;
             }
@@ -528,7 +590,7 @@ function make_history(object, prop, options)
 
             // No diff at all: `into_last_step` did what the step would do
             if (diff_next) {
-                const uid_next = is_same_json(after, after_was) ? uid : state_uid_next();
+                const uid_next = is_same_json(after, after_was) ? step.uid : state_uid_next();
                 steps.unshift({uid: uid_next, diff_json: JSON.stringify(diff_next)});
             }
             before_was = after_was;
@@ -551,6 +613,12 @@ function make_history(object, prop, options)
         }
         return Boolean(options.squash) && is_pause_short;
     }
+}
+
+function diff_of(step)
+{
+    assert_step_fits(!step.is_misaligned);
+    return JSON.parse(step.diff_json);
 }
 
 // One for each state of a history: two are equal only when it is the same state

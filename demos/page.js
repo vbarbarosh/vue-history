@@ -54,8 +54,8 @@ function make_page_demo(name, demo)
                 this.source = await response.text();
             },
         },
-        created: function () {
-            this.refresh();
+        created: async function () {
+            await this.refresh();
         },
         mounted: function () {
             this.history = this.$refs.demo.history;

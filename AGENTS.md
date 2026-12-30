@@ -41,37 +41,41 @@ What every part of it does: [docs/api.md](docs/api.md).
 - `bin/release major|minor|patch`: the tests, the version, `dist/`, the commit,
   the tag and the push. The tag starts the workflow that publishes
 
-<!-- rules: begin https://github.com/vbarbarosh/rules fc5901b2bd8e6667fab04a8fa2e3b7fd7bd2ad6b 2026-12-22 -->
+<!-- rules: begin https://github.com/vbarbarosh/rules cfa3b5472af1db4e7d933a1d62bd73a2908b8820 2026-12-30 -->
 
 ## Rulebook
 
 The code follows [vbarbarosh/rules](https://github.com/vbarbarosh/rules).
-[RULES.md](RULES.md) is its index, imported at `fc5901b` of 2026/12/22: read the
+[RULES.md](RULES.md) is its index, imported at `cfa3b54` on 2026/12/30. Read the
 rules that touch your change before you make it. Re-import it, never edit it.
 
-How the work is done, read before the first edit:
+Read these guides before the first edit.
 
-- [Consequences first](https://github.com/vbarbarosh/rules/blob/fc5901b2bd8e6667fab04a8fa2e3b7fd7bd2ad6b/agents/consequences_first.md):
+- [Consequences first](https://github.com/vbarbarosh/rules/blob/cfa3b5472af1db4e7d933a1d62bd73a2908b8820/agents/consequences_first.md):
   picture what the change leads to
-- [One example, all cases](https://github.com/vbarbarosh/rules/blob/fc5901b2bd8e6667fab04a8fa2e3b7fd7bd2ad6b/agents/one_example_all_cases.md):
+- [One example, all cases](https://github.com/vbarbarosh/rules/blob/cfa3b5472af1db4e7d933a1d62bd73a2908b8820/agents/one_example_all_cases.md):
   find every case like the one that was named
-- [Every state before done](https://github.com/vbarbarosh/rules/blob/fc5901b2bd8e6667fab04a8fa2e3b7fd7bd2ad6b/agents/every_state_before_done.md):
+- [Every state before done](https://github.com/vbarbarosh/rules/blob/cfa3b5472af1db4e7d933a1d62bd73a2908b8820/agents/every_state_before_done.md):
   try a screen long, empty and absurd
-- [Every point of view](https://github.com/vbarbarosh/rules/blob/fc5901b2bd8e6667fab04a8fa2e3b7fd7bd2ad6b/agents/every_point_of_view.md):
-  tell the story of the user, the code and the attacker
-- [Data as a picture](https://github.com/vbarbarosh/rules/blob/fc5901b2bd8e6667fab04a8fa2e3b7fd7bd2ad6b/agents/data_as_a_picture.md):
+- [Every point of view](https://github.com/vbarbarosh/rules/blob/cfa3b5472af1db4e7d933a1d62bd73a2908b8820/agents/every_point_of_view.md):
+  tell the story of the user, the code and the attacker. Show how to reproduce
+  each problem, what changes and which test checks the result.
+- [Data as a picture](https://github.com/vbarbarosh/rules/blob/cfa3b5472af1db4e7d933a1d62bd73a2908b8820/agents/data_as_a_picture.md):
   show the data of a reply as a picture
-- [Fixing](https://github.com/vbarbarosh/rules/blob/fc5901b2bd8e6667fab04a8fa2e3b7fd7bd2ad6b/agents/fixing.md):
+- [Fixing](https://github.com/vbarbarosh/rules/blob/cfa3b5472af1db4e7d933a1d62bd73a2908b8820/agents/fixing.md):
   make a failure happen on demand before fixing its cause
-- [Review before commit](https://github.com/vbarbarosh/rules/blob/fc5901b2bd8e6667fab04a8fa2e3b7fd7bd2ad6b/agents/review_before_commit.md):
+- [Review before commit](https://github.com/vbarbarosh/rules/blob/cfa3b5472af1db4e7d933a1d62bd73a2908b8820/agents/review_before_commit.md):
   read the diff against the rules of its files
+- [Keep the changelog](https://github.com/vbarbarosh/rules/blob/cfa3b5472af1db4e7d933a1d62bd73a2908b8820/agents/keep_the_changelog.md)
+  Record changes users will notice under `## Unreleased` in the same commit.
+  Let `bin/release` add the version and date.
 
 Rules that apply:
 
 - the code, the demos and the tests: CORE, NAME, VAR, FN, FMT, FLOW, FILE,
   LINT-01 to LINT-07. ES modules (LINT-07); `.cjs` where a tool wants CommonJS
 - the page and the demos: CSS-12, CSS-13, UI, UIM-01, UIM-13, UIM-15, VUE-03 to
-  VUE-06, VUE-15 to VUE-19, VUE-25
+  VUE-06, VUE-15 to VUE-19, VUE-25 to VUE-27
 - the project: PROJ, REL, GIT
 - all Markdown: DOC-15, DOC-16
 

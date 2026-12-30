@@ -111,10 +111,17 @@ The steps to redo stay, up to the first that no longer fits: one that goes into 
 where `fn` added, removed or moved rows, or into an object that `fn` took away. With no
 step there, the history starts from the change.
 
-Start with A, B and an empty history. Remove B and undo. There is now one
-step to redo, the removal of B. Reverse the rows with `into_last_step`.
-This adds no undo step and drops the removal because A is now second.
-Both counts are zero. Calling `redo()` does nothing. The list stays B, A.
+Start with A, B and an empty history. Remove B and undo. The counts show
+how many steps you can undo or redo after each action.
+
+| After | Rows | Undo | Redo |
+|---|---|---:|---:|
+| Undo | A, B | 0 | 1 |
+| Reverse with `into_last_step` | B, A | 0 | 0 |
+| Call `redo()` | B, A | 0 | 0 |
+
+Reversing the rows adds no undo step and drops the pending removal because
+A is now second. Calling `redo()` does nothing.
 
 Give each row a stable, unique `uid` or `id` when it can move and change its
 contents at the same time.

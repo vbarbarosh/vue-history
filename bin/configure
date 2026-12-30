@@ -4,19 +4,40 @@
 # http://redsymbol.net/articles/unofficial-bash-strict-mode
 set -o nounset -o errexit -o pipefail
 
-script=`realpath $0`
-scriptdir=`dirname $script`
-scriptname=`basename $script`
+script=$(realpath "$0")
+scriptdir=$(dirname "$script")
+scriptname=$(basename "$script")
 
-RED="\e[31m" GREEN="\e[32m" RESET="\e[0m"
+# Prints a step's lines, each with the time since the script started and the
+# name of the part; the time alone closes the part (PROJ-33).
+function part_print
+{
+    local line now
+    local last_state_regex=$'\r([^\r]+\r*)$'
+    while IFS= read -r line || [ -n "$line" ]; do
+        now=$SECONDS
 
-EXIT_MESSAGE="${RED}bin/configure failed${RESET}"
+        # A progress bar goes back (\r) and draws over its line, and over the
+        # time too: only what the line showed last is printed.
+        if [[ $line =~ $last_state_regex ]]; then
+            line=${BASH_REMATCH[1]}
+        fi
+        printf '[%02d:%02d %s] %s\n' $((now / 60)) $((now % 60)) "$1" "$line"
+    done
+    now=$SECONDS
+    printf '[%02d:%02d]\n' $((now / 60)) $((now % 60))
+}
 
-# http://redsymbol.net/articles/bash-exit-traps/
-trap 'echo -e "$EXIT_MESSAGE"' EXIT
-cd $scriptdir/..
+cd -P -- "$scriptdir/.."
 
-npm ci --include=dev
-npx playwright install chromium
+# An install cannot stop at a question hidden in a part (PROJ-16).
+exec </dev/null
 
-EXIT_MESSAGE="${GREEN}bin/configure succeeded${RESET}"
+npm ci --include=dev 2>&1 | part_print npm
+
+# Leave other projects' browsers in the shared cache. On a cache hit the
+# installer says nothing, so print the path of the browser we will use.
+{
+    PLAYWRIGHT_SKIP_BROWSER_GC=1 node_modules/.bin/playwright install chromium
+    node -p 'require("playwright").chromium.executablePath()'
+} 2>&1 | part_print chromium

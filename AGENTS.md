@@ -34,6 +34,9 @@ What every part of it does: [docs/api.md](docs/api.md).
 ## Commands
 
 - `bin/configure`: the one command to run after `git pull`
+- **`bin/clean` permanently discards all uncommitted edits, new files and
+  ignored files.** Use it only in a disposable clone. Never run it in the
+  checkout you work in. Preview the files with `git status --short --ignored`.
 - `bin/run`: the page at http://127.0.0.1:8000
 - `bin/build`: `build/`, never committed
 - `bin/test`: the build and every test, on both versions of Vue

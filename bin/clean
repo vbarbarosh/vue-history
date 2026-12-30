@@ -1,0 +1,56 @@
+#!/bin/bash
+
+# http://www.gnu.org/software/bash/manual/bash.html#The-Set-Builtin
+# http://redsymbol.net/articles/unofficial-bash-strict-mode
+set -o nounset -o errexit -o pipefail
+
+script=$(realpath "$0")
+scriptdir=$(dirname "$script")
+scriptname=$(basename "$script")
+
+# Prints a step's lines, each with the time since the script started and the
+# name of the part; the time alone closes the part (PROJ-33).
+function part_print
+{
+    local line now
+    local last_state_regex=$'\r([^\r]+\r*)$'
+    while IFS= read -r line || [ -n "$line" ]; do
+        now=$SECONDS
+
+        # A progress bar goes back (\r) and draws over its line, and over the
+        # time too: only what the line showed last is printed.
+        if [[ $line =~ $last_state_regex ]]; then
+            line=${BASH_REMATCH[1]}
+        fi
+        printf '[%02d:%02d %s] %s\n' $((now / 60)) $((now % 60)) "$1" "$line"
+    done
+    now=$SECONDS
+    printf '[%02d:%02d]\n' $((now / 60)) $((now % 60))
+}
+
+cd -P -- "$scriptdir/.."
+
+# An argument, even --help, must never count as a request to delete files.
+if [ "$#" -ne 0 ]; then
+    echo "usage: clean    deletes all uncommitted changes, new and ignored files" >&2
+    echo "preview: git status --short --ignored" >&2
+    exit 1
+fi
+
+# A copy of bin/ inside another checkout must not clean its parent. A git
+# environment passed down by a hook can point at a different checkout too.
+if [ ! -e .git ] || [[ -v GIT_DIR || -v GIT_WORK_TREE || -v GIT_INDEX_FILE || -v GIT_COMMON_DIR ]]; then
+    echo "error: run bin/clean in its own checkout with no git overrides" >&2
+    exit 1
+fi
+root=$(git rev-parse --show-toplevel)
+if [ ! "$root" -ef . ]; then
+    echo "error: $PWD is not the root of the checkout" >&2
+    exit 1
+fi
+
+# Without a first commit the reset fails and no file is removed.
+{
+    git reset --hard HEAD
+    git clean -ffdx
+} 2>&1 | part_print git

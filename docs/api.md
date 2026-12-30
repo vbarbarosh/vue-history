@@ -128,8 +128,15 @@ how many steps you can undo or redo after each action.
 Reversing the rows adds no undo step and drops the pending removal because
 A is now second. Calling `redo()` does nothing.
 
-Give each row a stable, unique `uid` or `id` when it can move and change its
-contents at the same time.
+The same holds if the reversal also changes A, B to b, a. When two
+changed rows share a key or both lack one, history cannot tell whether
+they traded places. Even an edit in place then drops the first redo
+step that adds, removes or moves rows in that list or edits a field
+inside one, along with all later steps.
+
+Give each row a stable, unique `uid` or `id` to keep those steps when
+editing several rows in place. A step that only replaces values by
+position, such as the coordinates of a point, can still be redone.
 
 ### Into every step
 
@@ -236,10 +243,10 @@ created: function () {
 ```
 
 `fn` is called before a change becomes a step, at each change while a step is open, and at
-each undo and redo. What it changes is a part of the change it follows; after an undo, a
-redo, or what went into the last step or into every step, it is a part of the last step,
-and the steps to redo stay. It is called again until it leaves the value alone, 10 times at
-most.
+each undo and redo. What it changes is a part of the change it follows. After an undo, a
+redo, or what went into the last step or into every step, it is a part of the last step.
+The steps to redo stay [up to the first that no longer fits](#into-the-last-step).
+`fn` is called again until it leaves the value alone, 10 times at most.
 
 `fn`, and with `post` a watcher too, has to leave a value alone that is right already: one
 that sets `size` back to 1 whenever `kind` changes would do so after an undo too. When

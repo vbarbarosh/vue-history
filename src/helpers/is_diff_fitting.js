@@ -27,8 +27,6 @@ function is_diff_fitting(diff, a, b, key_from_row)
     return keys_changed.every(v => is_diff_fitting(diff[v], a[indexes[v]], b[indexes[v]], key_from_row));
 }
 
-// A key alone cannot tell apart two rows with the same key, or two with
-// none. A row that left one place and turned up at another has moved.
 function is_same_order(diff, a, b, key_from_row)
 {
     if (a.length !== b.length) {
@@ -38,24 +36,36 @@ function is_same_order(diff, a, b, key_from_row)
     let moved_right = false;
 
     const by_place = Object.values(diff).every(v => (v === 'a') || (Array.isArray(v) && (v.length === 2)));
+    const changed_keys = new Set();
     const left = new Set();
     const arrived = new Set();
     for (let i = 0, end = a.length; i < end; ++i) {
-        if (key_from_row(a[i], i) !== key_from_row(b[i], i)) {
+        const key = key_from_row(a[i], i);
+        if (key !== key_from_row(b[i], i)) {
             return false;
         }
         if (is_same_json(a[i], b[i])) {
             continue;
         }
+
+        // Two changed rows with the same key, or no key, may have swapped
+        // even when neither has its old contents. Only the changed rows
+        // need distinct keys.
+        if (!by_place) {
+            if (changed_keys.has(key)) {
+                return false;
+            }
+            changed_keys.add(key);
+            continue;
+        }
+
+        // Edits by place can share a value, as when a point goes from
+        // [10, 15] to [15, 20]. A swap crosses in both directions.
         const before = JSON.stringify(a[i], fields_sort);
         const after = JSON.stringify(b[i], fields_sort);
         moved_right ||= left.has(after);
         moved_left ||= arrived.has(before);
-
-        // Edits by place can share a value, as when a point goes from
-        // [10, 15] to [15, 20]. A swap crosses in both directions. For
-        // a removal or a change inside a row even one shift is unsafe.
-        if (by_place ? (moved_left && moved_right) : (moved_left || moved_right)) {
+        if (moved_left && moved_right) {
             return false;
         }
         left.add(before);

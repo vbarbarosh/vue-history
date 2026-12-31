@@ -48,14 +48,14 @@
         "build:js": "npm run bundle -- --outfile=build/vue-history.js",
         "build:min": "npm run bundle -- --minify --outfile=build/vue-history.min.js",
         "bundle": "esbuild src/vue_history.js --bundle --format=iife --global-name=vue_history --alias:vue=./src/build/vue_global.cjs --footer:js=\"vue_history = vue_history.default;\"",
-        "lint": "npx --yes --allow-remote=all https://github.com/vbarbarosh/rules/archive/cfa3b5472af1db4e7d933a1d62bd73a2908b8820.tar.gz demos index.html src tests",
+        "lint": "npx --yes --allow-remote=all https://github.com/vbarbarosh/rules/archive/cfa3b5472af1db4e7d933a1d62bd73a2908b8820.tar.gz demos index.html research src tests",
         "start": "esbuild --servedir=. --serve=127.0.0.1:8000",
         "test": "npm run test:vue2 && npm run test:vue3",
         "test:page": "npm run test:page:vue2 && npm run test:page:vue3",
         "test:page:vue2": "VUE=2 mocha tests/page.test.js",
         "test:page:vue3": "VUE=3 mocha tests/page.test.js",
-        "test:vue2": "mocha --import=./tests/vue2.js 'src/**/*.test.js' 'tests/*.test.cjs' 'tests/api/**/*.test.js'",
-        "test:vue3": "mocha 'src/**/*.test.js' 'tests/*.test.cjs' 'tests/api/**/*.test.js'"
+        "test:vue2": "mocha --import=./tests/vue2.js 'src/**/*.test.js' 'tests/*.test.cjs' 'tests/api/**/*.test.js' 'research/**/*.test.js'",
+        "test:vue3": "mocha 'src/**/*.test.js' 'tests/*.test.cjs' 'tests/api/**/*.test.js' 'research/**/*.test.js'"
     },
     "dependencies": {
         "jsondiffpatch": "^0.7.6"

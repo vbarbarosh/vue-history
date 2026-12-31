@@ -30,6 +30,10 @@ What every part of it does: [docs/api.md](docs/api.md).
 - `index.html` and `demos/`: the page to try it on. It runs `src/` as it is,
   with no build, and shows the very files it runs.
 - `tests/`: the files of the build, and the page in a browser.
+- `research/contract/`: the history written anew to its smallest contract, 9
+  functions and 4 values, with whole states in place of diffs. A trial: the
+  package does not ship it. Its README says what it costs, and which checks of
+  `src/` say otherwise of it.
 
 ## Commands
 
